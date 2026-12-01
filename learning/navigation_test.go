@@ -3,16 +3,25 @@ package learning
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andrewmarous/trailmix/vault"
 )
 
+const emptyRoot = "# Memory map\n\n[[navigation/recent]]\n\nUse search for topics omitted here.\n"
+
 func navigationResult() Result {
-	return Result{Summary: "Map retry knowledge.", Changes: []Change{{Path: "navigation/index.md", Content: "# Memory map\n\n- [[procedures/retry]] — Retry applicability.\n\nSearch for topics omitted here.\n", Evidence: []Evidence{{Note: "procedures/retry.md"}}}}}
+	evidence := []Evidence{{Note: "procedures/retry.md"}}
+	return Result{Summary: "Map retry knowledge.", Changes: []Change{
+		{Path: "navigation/index.md", Content: "# Memory map\n\n- [[navigation/ops]] — Operations.\n- [[navigation/recent]] — Recent lessons.\n\nSearch for topics omitted here.\n", Evidence: evidence},
+		{Path: "navigation/ops.md", Content: "# Operations\n\n- [[navigation/ops/reliability]] — Failure handling.\n", Evidence: evidence},
+		{Path: "navigation/ops/reliability.md", Content: "# Reliability\n\n- [[procedures/retry]] — Retrying transient failures.\n", Evidence: evidence},
+	}}
 }
 func TestNavigationBootstrapPolicyAndProgress(t *testing.T) {
 	for _, policy := range []string{"automatic", "proposals"} {
@@ -119,7 +128,7 @@ func TestNavigationEmptyVaultAndPartialPublication(t *testing.T) {
 			if err := os.Remove(filepath.Join(c.Vault.Path, navigationRoot)); err != nil {
 				t.Fatal(err)
 			}
-			result := Result{Summary: "Create empty-vault map.", Changes: []Change{{Path: navigationRoot, Content: "# Memory map\n\nUse search for topics omitted here.\n", Evidence: []Evidence{}}}}
+			result := Result{Summary: "Create empty-vault map.", Changes: []Change{{Path: navigationRoot, Content: emptyRoot, Evidence: []Evidence{}}}}
 			setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), result)
 			s, err := RunOnce(context.Background(), c)
 			if err != nil || s.Status != "no_work" {
@@ -138,8 +147,6 @@ func TestNavigationEmptyVaultAndPartialPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := navigationResult()
-	result.Changes[0].Content = "# Memory map\n\n[[navigation/retries]]\n"
-	result.Changes = append(result.Changes, Change{Path: "navigation/retries.md", Content: "# Retries\n\n[[procedures/retry]] — Retry applicability.\n", Evidence: []Evidence{{Note: "procedures/retry.md"}}})
 	setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), result)
 	s, err := BuildNavigation(context.Background(), c)
 	if err != nil {
@@ -155,12 +162,12 @@ func TestNavigationEmptyVaultAndPartialPublication(t *testing.T) {
 	if err = ApplyProposal(c, s.NavigationID); err != nil {
 		t.Fatal(err)
 	}
-	body, e := v.Read("navigation/retries")
-	if e != nil || string(body) != result.Changes[1].Content {
+	body, e := v.Read("navigation/ops/reliability")
+	if e != nil || string(body) != result.Changes[2].Content {
 		t.Fatalf("%s %v", body, e)
 	}
 	links, e := v.Navigate(navigationRoot)
-	if e != nil || len(links.Outgoing) != 1 || links.Outgoing[0].Path != "navigation/retries.md" {
+	if e != nil || len(links.Outgoing) != 2 || links.Outgoing[0].Path != "navigation/ops.md" {
 		t.Fatalf("%+v %v", links, e)
 	}
 }
@@ -189,13 +196,13 @@ func TestNavigationRejectsSymlinkDirectoriesWithoutWritingThrough(t *testing.T) 
 		})
 	}
 	c, _ := workerFixture(t, "pi", "automatic")
-	setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), Result{Summary: "Refresh map.", Changes: []Change{{Path: navigationRoot, Content: "# Map\n\nUse search for omitted topics.\n", Evidence: []Evidence{}}}})
+	setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), Result{Summary: "Refresh map.", Changes: []Change{{Path: navigationRoot, Content: emptyRoot, Evidence: []Evidence{}}}})
 	if _, err := BuildNavigation(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	v, _ := vault.Open(c.Vault.Path)
 	body, err := v.Read(navigationRoot)
-	if err != nil || string(body) != "# Map\n\nUse search for omitted topics.\n" {
+	if err != nil || string(body) != emptyRoot {
 		t.Fatalf("%s %v", body, err)
 	}
 }
@@ -210,34 +217,33 @@ func TestNavigationTimeoutRetainsCauseAndPendingWork(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") || s.Status != "failed" || s.NavigationID == "" {
 		t.Fatalf("%+v %v", s, err)
 	}
-	// A failed invocation must not discard its pending maintenance.
-	if err = DiscardNavigation(c, s.NavigationID); err != nil {
-		t.Fatal(err)
-	}
+	// A failed generation keeps its pending maintenance but releases the proposal
+	// ID, so lesson publication is not blocked by navigation.
 	state, e := loadNavigationState(c)
-	if e != nil || !state.Dirty {
+	if e != nil || !state.Dirty || state.ProposalID != "" {
 		t.Fatalf("%+v %v", state, e)
 	}
 }
 
-func TestNavigationFailureStopsLaterBatches(t *testing.T) {
+func TestNavigationFailureDoesNotStopLearning(t *testing.T) {
 	c, response := workerFixture(t, "pi", "automatic")
 	timedPi(t, filepath.Join(c.Learning.Sources.Pi, "pi.jsonl"), "p", "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z")
-	setResponse(t, response, lessonResult())
+	if err := writeJSON(navigationStatePath(c), navigationState{Vault: c.Vault.Path, Dirty: true, Pending: []string{}, Version: navigationVersion}); err != nil {
+		t.Fatal(err)
+	}
+	setResponse(t, response, Result{Summary: "No reusable lesson.", Changes: []Change{}})
 	bad := navigationResult()
 	bad.Changes[0].Content = "# Memory map\n\n[[missing/page]]\n"
 	setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), bad)
 	s, err := RunOnce(context.Background(), c)
-	if err == nil || s.BatchesCompleted != 1 || s.TurnsCompleted != 1 || s.TurnsRemaining != 1 {
+	if err == nil || !strings.Contains(err.Error(), "missing/page") || s.BatchesCompleted != 2 || s.TurnsRemaining != 0 {
 		t.Fatalf("%+v %v", s, err)
 	}
-	assertReviewed(t, c, 1)
-	// It must try pending navigation before beginning the second learning batch.
-	s, err = RunOnce(context.Background(), c)
-	if err == nil || s.RunID != "" || s.TurnsCompleted != 0 {
-		t.Fatalf("%+v %v", s, err)
+	assertReviewed(t, c, 2)
+	state, e := loadNavigationState(c)
+	if e != nil || !state.Dirty || state.ProposalID != "" {
+		t.Fatalf("%+v %v", state, e)
 	}
-	assertReviewed(t, c, 1)
 }
 
 func TestNavigationApprovalBlocksLaterBatches(t *testing.T) {
@@ -340,5 +346,111 @@ func TestNavigationRejectsUnsafeChangesAndChangedSources(t *testing.T) {
 	body, e = v.Read("procedures/retry")
 	if e != nil || string(body) != "# Retry\n\nAfter.\n" {
 		t.Fatalf("%s %v", body, e)
+	}
+}
+
+func TestNavigationEnforcesTwoLevelStructure(t *testing.T) {
+	many := "# Reliability\n\n" + strings.Repeat("- [[procedures/retry]] — Retrying.\n", navigationMaxLinks+1)
+	for _, tc := range []struct {
+		name string
+		page Change
+		want string
+	}{
+		{"third level", Change{Path: "navigation/ops/reliability/deep.md", Content: "# Deep\n"}, "outside the structure"},
+		{"root links note", Change{Path: navigationRoot, Content: "# Map\n\n[[navigation/recent]]\n[[procedures/retry]]\n"}, "root may link only"},
+		{"root omits recent", Change{Path: navigationRoot, Content: "# Map\n\n[[navigation/ops]]\n"}, "must link navigation/recent.md"},
+		{"domain links note", Change{Path: "navigation/ops.md", Content: "# Ops\n\n[[procedures/retry]]\n"}, "may link only its area maps"},
+		{"too many links", Change{Path: "navigation/ops/reliability.md", Content: many}, "Split it into sibling area maps"},
+		{"long description", Change{Path: "navigation/ops/reliability.md", Content: "# Reliability\n\n- [[procedures/retry]] — " + strings.Repeat("status ", 30) + "\n"}, "link line exceeds"},
+		{"recent is generated", Change{Path: navigationRecent, Content: "# Recent\n"}, "outside the structure"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := navigationResult()
+			r.Changes = slices.DeleteFunc(r.Changes, func(ch Change) bool { return ch.Path == tc.page.Path })
+			tc.page.Evidence = []Evidence{{Note: "procedures/retry.md"}}
+			r.Changes = append(r.Changes, tc.page)
+			err := validateNavigation(r, map[string]string{"procedures/retry.md": "# Retry\n"}, false)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+	// A full rebuild must not leave an old-format page behind.
+	notes := map[string]string{"procedures/retry.md": "# Retry\n", "navigation/old.md": "# Old\n\n[[procedures/retry]]\n"}
+	if err := validateNavigation(navigationResult(), notes, true); err == nil || !strings.Contains(err.Error(), "existing map must be rewritten") {
+		t.Fatalf("%v", err)
+	}
+	if err := validateNavigation(navigationResult(), notes, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNavigationRepairsInvalidMapsWithFeedback(t *testing.T) {
+	c, _ := workerFixture(t, "pi", "automatic")
+	v, _ := vault.Open(c.Vault.Path)
+	if err := v.Write("procedures/retry", []byte("# Retry\n\nVerified.\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(c.Learning.Executable)
+	bad := navigationResult()
+	bad.Changes[0].Content = "# Map\n\n[[navigation/ops]]\n"
+	setResponse(t, filepath.Join(dir, "bad.json"), bad)
+	setResponse(t, filepath.Join(dir, "good.json"), navigationResult())
+	script := "#!/bin/sh\ncat > '" + filepath.Join(dir, "req") + "'\nif grep -q 'must link navigation/recent.md' '" + filepath.Join(dir, "req") + "'; then cat '" + filepath.Join(dir, "good.json") + "'; else cat '" + filepath.Join(dir, "bad.json") + "'; fi\n"
+	if err := os.WriteFile(c.Learning.Executable, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildNavigation(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	body, err := v.Read(navigationRoot)
+	if err != nil || string(body) != navigationResult().Changes[0].Content {
+		t.Fatalf("%s %v", body, err)
+	}
+}
+
+func TestNavigationMigrationIsExplicitAndRecentListsNewLessons(t *testing.T) {
+	c, response := workerFixture(t, "pi", "automatic")
+	if err := writeJSON(navigationStatePath(c), navigationState{Vault: c.Vault.Path, Pending: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	setResponse(t, response, lessonResult())
+	setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), navigationResult())
+	// Scheduled learning publishes the lesson but leaves old maps for an explicit rebuild.
+	s, err := RunOnce(context.Background(), c)
+	if err == nil || !strings.Contains(err.Error(), "tmix learning navigation build") || s.TurnsCompleted != 1 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	assertReviewed(t, c, 1)
+	v, _ := vault.Open(c.Vault.Path)
+	if body, e := v.Read(navigationRoot); e != nil || string(body) != "# Memory map\n\nUse search to find relevant notes.\n" {
+		t.Fatalf("%s %v", body, e)
+	}
+	recent, e := v.Read(navigationRecent)
+	if e != nil || !strings.Contains(string(recent), "Retry transient failures: `procedures/retry.md`") {
+		t.Fatalf("%s %v", recent, e)
+	}
+
+	if _, err = BuildNavigation(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	state, e := loadNavigationState(c)
+	if e != nil || state.Version != navigationVersion || len(state.Recent) != 1 {
+		t.Fatalf("%+v %v", state, e)
+	}
+
+	// Edits are not new lessons, and the list keeps only the newest entries.
+	if err = recordRecent(c, []Change{{Path: "procedures/retry.md", Content: "# Edited\n"}}, map[string]string{"procedures/retry.md": "hash"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range navigationMaxRecent + 1 {
+		name := fmt.Sprintf("procedures/n%d.md", i)
+		if err = recordRecent(c, []Change{{Path: name, Content: "# N\n"}}, map[string]string{name: ""}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, _ = loadNavigationState(c)
+	if len(state.Recent) != navigationMaxRecent || state.Recent[0].Path != fmt.Sprintf("procedures/n%d.md", navigationMaxRecent) {
+		t.Fatalf("%+v", state.Recent)
 	}
 }

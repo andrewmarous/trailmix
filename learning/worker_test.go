@@ -29,7 +29,7 @@ func workerFixture(t *testing.T, harness, policy string) (config.Config, string)
 	if err := v.Write("navigation/index.md", []byte("# Memory map\n\nUse search to find relevant notes.\n"), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeJSON(navigationStatePath(c), navigationState{Vault: c.Vault.Path, Pending: []string{}}); err != nil {
+	if err := writeJSON(navigationStatePath(c), navigationState{Vault: c.Vault.Path, Pending: []string{}, Version: navigationVersion}); err != nil {
 		t.Fatal(err)
 	}
 	source := filepath.Join(home, "source")
@@ -233,7 +233,7 @@ func TestRecoversDurablePartiallyPublishedResult(t *testing.T) {
 	}
 	status, err := RunOnce(context.Background(), c)
 	// Lesson recovery needs no model, but subsequent navigation upkeep does.
-	if err == nil || !strings.Contains(err.Error(), "navigation review") || status.RunID != runID || status.TurnsCompleted != 1 {
+	if err == nil || !strings.Contains(status.NavigationError, "navigation review") || status.RunID != runID || status.TurnsCompleted != 1 {
 		t.Fatalf("failed recovery: %+v %v", status, err)
 	}
 	assertReviewed(t, c, 1)

@@ -199,9 +199,22 @@ Oversized input fails without silently truncating evidence; adjust the configure
 ### Maintain navigation
 
 The learning job maintains agent-owned Markdown maps under `navigation/`, including existing material there.
-The entry point is `navigation/index.md`.
-The root has a 4 KiB limit; topic pages have an 8 KiB limit.
-Maps contain subject links and short descriptions, not copies of technical rules.
+Maps have two levels below the root, and validation enforces them:
+
+- `navigation/index.md` links only to domain maps and `navigation/recent.md`.
+- `navigation/DOMAIN.md` links only to its area maps, `navigation/DOMAIN/AREA.md`.
+- Area maps link only to substantive notes.
+
+Each page has at most 12 links. The root has a 4 KiB limit; other pages have an 8 KiB limit.
+Each line that contains a link has at most 160 bytes.
+A full area map is split into sibling areas, not trimmed.
+Descriptions name a subject and the tasks for which it is useful.
+They exclude verification status, dates, conclusions, and rules; those stay in the notes.
+Navigation does not edit or delete substantive notes, delete map pages, or advance session-review progress.
+
+`navigation/recent.md` is written by Trailmix, not the model.
+It lists the 10 newest notes created by session learning, with their paths.
+Edits and consolidation do not appear there; they belong in the subject maps.
 Navigation does not edit or delete substantive notes, delete map pages, or advance session-review progress.
 
 Each invocation finishes pending navigation before new learning batches.
@@ -222,8 +235,14 @@ If a map proposal is rejected or conflicts with newer notes, run `tmix learning 
 Discard leaves published pages unchanged and queues regeneration for the next invocation.
 Do not use session completion or abort commands for navigation proposals.
 
-A navigation failure stops further learning batches and retains pending maintenance for retry.
-Already published lessons and completed review progress remain intact.
+An invalid map result returns to the model with the validation errors, for at most three attempts.
+A navigation failure does not stop session learning. The job reports it as `navigation_error` and fails after its batches.
+Pending maintenance remains for the next invocation, which does not retry it again within the same run.
+A saved navigation proposal that awaits approval or conflicts with newer notes still pauses lesson publication.
+
+Maps from before the two-level structure require an explicit `tmix learning navigation build`.
+Scheduled jobs do not restructure them. Until the rebuild, jobs continue learning and report the required command.
+A rebuild must rewrite every existing map page into the new structure.
 An interrupted lesson proposal recovers before navigation processes its potentially partial publication.
 Source and map baselines prevent publishing navigation based on changed notes.
 Navigation publication can retry after partial writes without another model request.

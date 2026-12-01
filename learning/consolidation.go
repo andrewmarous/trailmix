@@ -598,22 +598,17 @@ func Consolidate(ctx context.Context, c config.Config, paths []string) (JobStatu
 	if err != nil {
 		return status, err
 	}
-	if s.Active != nil {
-		err = maintainConsolidation(ctx, c, &status)
-		if err == nil && status.Status != "awaiting_approval" {
-			err = maintainNavigation(ctx, c, &status, false)
-		}
-		if err != nil {
-			status.Status = "failed"
-			status.Error = err.Error()
-		}
-		return status, err
+	if s.Active == nil {
+		maintainNavigationOnce(ctx, c, &status)
 	}
-	if err = maintainNavigation(ctx, c, &status, false); err == nil && status.Status != "awaiting_approval" {
+	if status.Status != "awaiting_approval" {
 		err = maintainConsolidation(ctx, c, &status)
 	}
 	if err == nil && status.Status != "awaiting_approval" {
-		err = maintainNavigation(ctx, c, &status, false)
+		maintainNavigationOnce(ctx, c, &status)
+	}
+	if err == nil && status.NavigationError != "" {
+		err = fmt.Errorf("navigation failed; map maintenance remains pending: %s", status.NavigationError)
 	}
 	if err != nil {
 		status.Status = "failed"

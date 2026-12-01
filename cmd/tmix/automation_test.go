@@ -25,7 +25,7 @@ func TestSharedConfigAndLearningCLI(t *testing.T) {
 	c.Learning.Publication = "proposals"
 	c.Learning.Sources = config.Sources{}
 	c.Learning.Executable = filepath.Join(home, "fake-pi")
-	if err := os.WriteFile(c.Learning.Executable, []byte("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{\"summary\":\"Create discovery map.\",\"changes\":[{\"path\":\"navigation/index.md\",\"content\":\"# Memory map\\n\\nUse search for topics omitted here.\\n\",\"evidence\":[]}]}'\n"), 0700); err != nil {
+	if err := os.WriteFile(c.Learning.Executable, []byte("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{\"summary\":\"Create discovery map.\",\"changes\":[{\"path\":\"navigation/index.md\",\"content\":\"# Memory map\\n\\n[[navigation/recent]]\\n\\nUse search for topics omitted here.\\n\",\"evidence\":[]}]}'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := toml.Marshal(c)
@@ -77,7 +77,7 @@ func TestSharedConfigAndLearningCLI(t *testing.T) {
 	if result["status"] != "no_work" {
 		t.Fatal(out)
 	}
-	if body, err := os.ReadFile(filepath.Join(c.Vault.Path, "navigation/index.md")); err != nil || string(body) != "# Memory map\n\nUse search for topics omitted here.\n" {
+	if body, err := os.ReadFile(filepath.Join(c.Vault.Path, "navigation/index.md")); err != nil || string(body) != "# Memory map\n\n[[navigation/recent]]\n\nUse search for topics omitted here.\n" {
 		t.Fatalf("%s %v", body, err)
 	}
 	out, err = invoke("learning", "navigation", "build")

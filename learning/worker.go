@@ -24,6 +24,7 @@ type JobStatus struct {
 	ConsolidationCompleted bool     `json:"consolidation_completed,omitempty"`
 	ConsolidationOversized []string `json:"consolidation_oversized,omitempty"`
 	NavigationID           string   `json:"navigation_id,omitempty"`
+	NavigationError        string   `json:"navigation_error,omitempty"`
 	Started                string   `json:"started"`
 	Finished               string   `json:"finished,omitempty"`
 	LastSuccess            string   `json:"last_success,omitempty"`
@@ -401,9 +402,7 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 	// Capture workload before any model call so reports include the turns held
 	// back by navigation. Recover interrupted lesson writes before mapping them.
 	if status.Status != "recovering" {
-		if err = maintainNavigation(ctx, c, &status, false); err != nil {
-			return status, err
-		}
+		maintainNavigationOnce(ctx, c, &status)
 		if status.Status == "awaiting_approval" {
 			return status, nil
 		}
@@ -446,11 +445,12 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 			if status.Status == "awaiting_approval" {
 				return status, nil
 			}
-			if err = maintainNavigation(ctx, c, &status, false); err != nil {
-				return status, err
-			}
+			maintainNavigationOnce(ctx, c, &status)
 			if status.Status == "awaiting_approval" {
 				return status, nil
+			}
+			if status.NavigationError != "" {
+				return status, fmt.Errorf("navigation failed; learning continued and map maintenance remains pending: %s", status.NavigationError)
 			}
 			if status.CoverageErrors > 0 {
 				return status, fmt.Errorf("learning coverage incomplete: %d source/session errors: %s; inspect tmix learning sessions status", status.CoverageErrors, coverageProblem)
@@ -483,12 +483,22 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 		}
 		packets = nil
 		status.Status = "running"
-		if err = maintainNavigation(ctx, c, &status, false); err != nil {
-			return status, err
-		}
+		maintainNavigationOnce(ctx, c, &status)
 		if status.Status == "awaiting_approval" {
 			return status, nil
 		}
+	}
+}
+
+// maintainNavigationOnce keeps map failures from blocking session learning. The
+// first failure is recorded and reported at the end; pending map work stays queued
+// and is not retried again in this invocation, which would repeat paid requests.
+func maintainNavigationOnce(ctx context.Context, c config.Config, status *JobStatus) {
+	if status.NavigationError != "" {
+		return
+	}
+	if err := maintainNavigation(ctx, c, status, false); err != nil {
+		status.NavigationError = err.Error()
 	}
 }
 
@@ -619,6 +629,9 @@ func ApplyProposal(c config.Config, id string) error {
 		if err = queueNavigation(c, p.Result.Changes); err != nil {
 			return err
 		}
-		return publishGuidance(c.Vault.Path, p.Result.Changes, p.Expected)
+		if err = publishGuidance(c.Vault.Path, p.Result.Changes, p.Expected); err != nil {
+			return err
+		}
+		return recordRecent(c, p.Result.Changes, p.Expected)
 	})
 }
