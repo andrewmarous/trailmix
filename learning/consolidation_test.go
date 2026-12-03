@@ -315,6 +315,41 @@ func TestConsolidationReportsOversizedNotesWithoutBlockingSmallerWork(t *testing
 	}
 }
 
+func TestConsolidationPublishesDespiteOversizedUnrelatedEvidence(t *testing.T) {
+	c, response := consolidationFixture(t, "pi", "automatic")
+	c.Learning.MaxInputBytes = 4096
+	writeLines(t, filepath.Join(c.Learning.Sources.Pi, "unrelated.jsonl"),
+		piHeader("unrelated"), piMessage("u", "", "user", "Explain the import log", ""),
+		piMessage("a", "u", "assistant", strings.Repeat("import log entry\n", 5000), "stop"))
+	if err := (Store{Dir: c.Learning.StateDir}).Transaction(func(r *Registry) error { return r.Scan(ConfiguredSources(c.Learning.Sources)) }); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.Open(c.Vault.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This substantive note is searchable but too large for the selected batch.
+	unrelated := "# Import history\n\n" + strings.Repeat("Import log summary.\n", 110) +
+		"\n[Evidence](trailmix://session/pi/unrelated?turns=1)\n"
+	if err := v.Write("import-history.md", []byte(unrelated), false); err != nil {
+		t.Fatal(err)
+	}
+	result := correctedConsolidation()
+	setResponse(t, response, result)
+	status, err := Consolidate(context.Background(), c, nil)
+	if err != nil || !status.ConsolidationCompleted {
+		t.Fatalf("unrelated evidence blocked consolidation: %+v (%v)", status, err)
+	}
+	body, err := v.Read("procedures/retry")
+	if err != nil || string(body) != result.Changes[0].Content {
+		t.Fatalf("evidence-backed correction not published: %q (%v)", body, err)
+	}
+	body, err = v.Read("import-history")
+	if err != nil || string(body) != unrelated {
+		t.Fatalf("unrelated note changed or unreadable: %v", err)
+	}
+}
+
 func TestConsolidationBundleContainsOnlyCitedTurns(t *testing.T) {
 	c, _ := consolidationFixture(t, "pi", "automatic")
 	timedPi(t, filepath.Join(c.Learning.Sources.Pi, "pi.jsonl"), "p", "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z", "2000-01-03T00:00:00Z")
