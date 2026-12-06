@@ -350,16 +350,73 @@ func TestConsolidationPublishesDespiteOversizedUnrelatedEvidence(t *testing.T) {
 	}
 }
 
+func TestConsolidationResolvesRequestedEvidenceFromRelatedNote(t *testing.T) {
+	c, response := consolidationFixture(t, "pi", "automatic")
+	c.Learning.MaxInputBytes = 4096
+	timedPi(t, filepath.Join(c.Learning.Sources.Pi, "pi.jsonl"), "p", "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z")
+	const citation = "trailmix://session/pi/p?turns=2"
+	v, err := vault.Open(c.Vault.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Write("retry-details.md", []byte("# Retry details\n\n"+strings.Repeat("Retry behavior.\n", 140)+"\n[Evidence]("+citation+")\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	request := response + ".request"
+	setResponse(t, request, Result{Summary: "Check related retry evidence.", Changes: []Change{}, RequestEvidence: []string{citation}})
+	result := correctedConsolidation()
+	result.Changes[0].Content = "# Retry\n\nRetry only verified transient failures.\n\n[Evidence](trailmix://session/pi/p?turns=1,2)\n"
+	result.Changes[0].Evidence = append(result.Changes[0].Evidence, Evidence{SessionID: "pi/p", Turn: 2})
+	setResponse(t, response, result)
+	script, err := os.ReadFile(c.Learning.Executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "result='" + response + "'"
+	replacement := marker + "\n if ! grep -q '" + citation + "' evidence/index.json; then result='" + request + "'; fi"
+	if err = os.WriteFile(c.Learning.Executable, []byte(strings.Replace(string(script), marker, replacement, 1)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Consolidate(context.Background(), c, nil)
+	if err != nil || !status.ConsolidationCompleted {
+		t.Fatalf("requested evidence did not unblock consolidation: %+v (%v)", status, err)
+	}
+	body, err := v.Read("procedures/retry")
+	if err != nil || string(body) != result.Changes[0].Content {
+		t.Fatalf("correction not published: %q (%v)", body, err)
+	}
+}
+
+func TestWorkerReviewsSessionsDespiteUnpublishedConsolidationFailure(t *testing.T) {
+	c, response := consolidationFixture(t, "pi", "automatic")
+	result := correctedConsolidation()
+	result.Changes[0].Content += "\n[Evidence](trailmix://session/pi/p?turns=2)\n"
+	result.Changes[0].Evidence = append(result.Changes[0].Evidence, Evidence{SessionID: "pi/p", Turn: 2})
+	setResponse(t, response, result)
+	if _, err := Consolidate(context.Background(), c, nil); err == nil || !strings.Contains(err.Error(), "new citation was not supplied") {
+		t.Fatalf("unsupported correction was not rejected: %v", err)
+	}
+	status, err := RunOnce(context.Background(), c)
+	if err == nil || status.ConsolidationError == "" || status.TurnsCompleted != 1 || status.TurnsRemaining != 0 {
+		t.Fatalf("session learning did not finish while consolidation remained failed: %+v (%v)", status, err)
+	}
+	assertReviewed(t, c, 1)
+	body, err := os.ReadFile(filepath.Join(c.Vault.Path, "procedures/retry.md"))
+	if err != nil || !strings.Contains(string(body), "Incorrect broad rule") {
+		t.Fatalf("unsupported correction changed the note: %q (%v)", body, err)
+	}
+}
+
 func TestConsolidationBundleContainsOnlyCitedTurns(t *testing.T) {
 	c, _ := consolidationFixture(t, "pi", "automatic")
 	timedPi(t, filepath.Join(c.Learning.Sources.Pi, "pi.jsonl"), "p", "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z", "2000-01-03T00:00:00Z")
-	notes := map[string]string{"lesson.md": "# Lesson\n[Evidence](trailmix://session/pi/p?turns=1,3)\n"}
-	dir, hashes, err := consolidationBundle(c, notes)
+	notes := map[string]string{"lesson.md": "# Lesson\n[Evidence](trailmix://session/pi/p?turns=1,3)\n[Overlap](trailmix://session/pi/p?turns=3)\n"}
+	dir, hashes, err := consolidationBundle(c, notes, notes, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	if len(hashes) != 1 {
+	if len(hashes) != 2 {
 		t.Fatalf("unexpected source count: %v", hashes)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "evidence/index.json"))
@@ -367,20 +424,28 @@ func TestConsolidationBundleContainsOnlyCitedTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	var index map[string]struct {
-		File string `json:"file"`
+		Files []string `json:"files"`
 	}
 	if err = json.Unmarshal(b, &index); err != nil {
 		t.Fatal(err)
 	}
-	b, err = os.ReadFile(filepath.Join(dir, index["trailmix://session/pi/p?turns=1,3"].File))
-	if err != nil {
-		t.Fatal(err)
+	files := index["trailmix://session/pi/p?turns=1,3"].Files
+	if len(files) != 2 || !reflect.DeepEqual(index["trailmix://session/pi/p?turns=3"].Files, files[1:]) {
+		t.Fatalf("overlapping citations did not share a turn file: %+v", index)
 	}
-	var turns []Turn
-	if err = json.Unmarshal(b, &turns); err != nil {
-		t.Fatal(err)
+	var dates []string
+	for _, file := range files {
+		b, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var turn Turn
+		if err := json.Unmarshal(b, &turn); err != nil {
+			t.Fatal(err)
+		}
+		dates = append(dates, turn.CompletedAt)
 	}
-	if len(turns) != 2 || turns[1].CompletedAt != "2000-01-03T00:00:00Z" {
-		t.Fatalf("included unrelated turns: %s", b)
+	if !reflect.DeepEqual(dates, []string{"2000-01-01T00:00:00Z", "2000-01-03T00:00:00Z"}) {
+		t.Fatalf("wrong evidence turns: %v", dates)
 	}
 }

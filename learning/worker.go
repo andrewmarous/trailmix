@@ -21,6 +21,7 @@ import (
 
 type JobStatus struct {
 	ConsolidationID        string   `json:"consolidation_id,omitempty"`
+	ConsolidationError     string   `json:"consolidation_error,omitempty"`
 	ConsolidationCompleted bool     `json:"consolidation_completed,omitempty"`
 	ConsolidationOversized []string `json:"consolidation_oversized,omitempty"`
 	NavigationID           string   `json:"navigation_id,omitempty"`
@@ -390,7 +391,7 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 			return status, e
 		}
 		if s.Active != nil {
-			if err = maintainConsolidation(ctx, c, &status); err != nil {
+			if err = maintainScheduledConsolidation(ctx, c, &status); err != nil {
 				return status, err
 			}
 			if status.Status == "awaiting_approval" {
@@ -438,7 +439,7 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 		}
 		if len(packets) == 0 {
 			if !consolidationDone {
-				if err = maintainConsolidation(ctx, c, &status); err != nil {
+				if err = maintainScheduledConsolidation(ctx, c, &status); err != nil {
 					return status, err
 				}
 			}
@@ -448,6 +449,9 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 			maintainNavigationOnce(ctx, c, &status)
 			if status.Status == "awaiting_approval" {
 				return status, nil
+			}
+			if status.ConsolidationError != "" {
+				return status, fmt.Errorf("consolidation failed; session learning continued: %s", status.ConsolidationError)
 			}
 			if status.NavigationError != "" {
 				return status, fmt.Errorf("navigation failed; learning continued and map maintenance remains pending: %s", status.NavigationError)
@@ -493,6 +497,20 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 // maintainNavigationOnce keeps map failures from blocking session learning. The
 // first failure is recorded and reported at the end; pending map work stays queued
 // and is not retried again in this invocation, which would repeat paid requests.
+func maintainScheduledConsolidation(ctx context.Context, c config.Config, status *JobStatus) error {
+	err := maintainConsolidation(ctx, c, status)
+	if err == nil || status.ConsolidationID == "" {
+		return err
+	}
+	// Only a durable proposal can have partially published writes. Do not
+	// bypass its recovery or approval, even if it cannot currently proceed.
+	if _, e := os.Lstat(proposalPath(c.Learning.StateDir, status.ConsolidationID)); os.IsNotExist(e) {
+		status.ConsolidationError = err.Error()
+		return nil
+	}
+	return err
+}
+
 func maintainNavigationOnce(ctx context.Context, c config.Config, status *JobStatus) {
 	if status.NavigationError != "" {
 		return
@@ -581,7 +599,13 @@ func ApplyProposal(c config.Config, id string) error {
 			return e
 		}
 		if s.Active != nil {
-			return fmt.Errorf("finish or discard consolidation %s before other publication", s.Active.ID)
+			_, e = os.Lstat(proposalPath(c.Learning.StateDir, s.Active.ID))
+			if !os.IsNotExist(e) {
+				if e != nil {
+					return e
+				}
+				return fmt.Errorf("finish or discard consolidation %s before other publication", s.Active.ID)
+			}
 		}
 	}
 	if p.Kind == "navigation" {

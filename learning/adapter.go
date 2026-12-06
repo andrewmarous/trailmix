@@ -51,9 +51,10 @@ type Change struct {
 	Evidence []Evidence `json:"evidence"`
 }
 type Result struct {
-	Summary   string   `json:"summary"`
-	Changes   []Change `json:"changes"`
-	Completed []string `json:"completed,omitempty"`
+	Summary         string   `json:"summary"`
+	Changes         []Change `json:"changes"`
+	Completed       []string `json:"completed,omitempty"`
+	RequestEvidence []string `json:"request_evidence,omitempty"`
 }
 
 func decodeResult(b []byte) (Result, error) {
@@ -285,6 +286,9 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		}
 	}
 	r, err := decodeResult(b)
+	if err == nil && readDir == "" && r.RequestEvidence != nil {
+		err = fmt.Errorf("evidence requests are only permitted in consolidation")
+	}
 	if err != nil {
 		return r, &reviewOutputError{err}
 	}

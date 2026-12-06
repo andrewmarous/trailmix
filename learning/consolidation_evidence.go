@@ -56,8 +56,8 @@ func preserveConsolidationCitations(changes []Change, notes map[string]string) e
 	return nil
 }
 
-func validateConsolidationEvidence(r *Registry, changes []Change, hashes map[string]string) error {
-	var available []sessionCitation
+func validateConsolidationEvidence(changes []Change, notes map[string]string, hashes map[string]string) error {
+	var available, previous []sessionCitation
 	for uri := range hashes {
 		ref, err := parseCitation(uri)
 		if err != nil {
@@ -65,17 +65,35 @@ func validateConsolidationEvidence(r *Registry, changes []Change, hashes map[str
 		}
 		available = append(available, ref)
 	}
-	supplied := citationSet(available)
+	for _, ch := range changes {
+		refs, err := markdownCitations(notes[ch.Path])
+		if err != nil {
+			return err
+		}
+		previous = append(previous, refs...)
+		previous = append(previous, legacyCitations(notes[ch.Path])...)
+	}
+	supplied, carried := citationSet(available), citationSet(previous)
 	for _, ch := range changes {
 		refs, err := markdownCitations(ch.Content)
 		if err != nil {
 			return err
 		}
-		for uri := range citationSet(refs) {
-			if !supplied[uri] {
-				return fmt.Errorf("%s: evidence was not supplied in the read bundle: %s", ch.Path, uri)
+		present := citationSet(refs)
+		for uri := range present {
+			if !supplied[uri] && !carried[uri] {
+				return fmt.Errorf("%s: new citation was not supplied: %s", ch.Path, uri)
+			}
+		}
+		for _, e := range ch.Evidence {
+			if e.SessionID == "" {
+				continue
+			}
+			uri := evidenceURI(e.SessionID, []int{e.Turn})
+			if !present[uri] || !supplied[uri] {
+				return fmt.Errorf("%s: supporting evidence must be supplied and cited: %s", ch.Path, uri)
 			}
 		}
 	}
-	return validateEvidenceReferences(r, changes)
+	return nil
 }

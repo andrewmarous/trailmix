@@ -340,20 +340,24 @@ Duplicate merges can leave a pointer note at the original path.
 Unavailable evidence prevents supported factual correction, not a no-change review.
 Recognizable historical prose references remain usable during review. Other references appear only as note text.
 
-The private read bundle includes existing notes and cited evidence, within sixteen times `learning.max_input_bytes`.
-Oversized bundles fail without truncation. Transcripts can contain sensitive information even after parser filtering.
+The private read bundle includes existing notes and evidence from the selected notes, within sixteen times `learning.max_input_bytes`.
+The agent can search the notes and make one follow-up request for up to 16 exact citations from the snapshot.
+A turn shared by multiple citations is stored once. Citations that exceed the remaining budget are unavailable, not truncated.
+Transcripts can contain sensitive information even after parser filtering.
 Pi uses an explicit read guard with ordinary file tools, at most 24 model turns, and a bounded tool-read budget.
 Codex uses a named filesystem permission profile with no network access for shell tools and at most 48 activity items.
 Codex consolidation requires support for strict configuration and named permission profiles.
 Both harnesses retain the existing input, output, and timeout limits.
-Consolidation can make one generation request and two repair requests. Repairs share one timeout per execution.
+Consolidation can make one generation request, one extra generation after an evidence request, and two repair requests. These requests share one timeout per execution.
 Attempts survive interruption. Restarted execution receives a new timeout but cannot reset its attempt count.
 
 Invalid generated proposals receive validation feedback before publication.
 Exhausted repairs retain the failed run for inspection and discard. No invalid batch publishes or advances consolidation progress.
-All offered notes and cited turns receive source baselines, including files the agent does not read.
+All offered notes and supplied evidence turns receive source baselines, including files the agent does not read.
 Source conflicts stop publication. Saved proposals resume partial writes without another model request.
-The worker finishes pending consolidation before new learning, then refreshes navigation after changed notes publish.
+The worker tries pending consolidation before new learning, then refreshes navigation after changed notes publish.
+A failure before a consolidation proposal is saved does not block session learning. The job still reports `consolidation_error`.
+Saved proposals still pause other publication until resolved.
 Completed work records only selected notes the agent reports as finished. Related reads do not advance the sweep.
 No-change reviews need no approval. Consolidation does not automatically requeue its own writes.
 
