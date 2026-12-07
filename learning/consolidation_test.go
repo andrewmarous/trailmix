@@ -449,3 +449,17 @@ func TestConsolidationBundleContainsOnlyCitedTurns(t *testing.T) {
 		t.Fatalf("wrong evidence turns: %v", dates)
 	}
 }
+
+func TestConsolidationExhaustionReportsHarnessFailure(t *testing.T) {
+	c, _ := consolidationFixture(t, "pi", "automatic")
+	if err := os.WriteFile(c.Learning.Executable, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	for i := 0; i < 4; i++ {
+		_, err = Consolidate(context.Background(), c, nil)
+	}
+	if err == nil || !strings.Contains(err.Error(), "exhausted repair attempts") || !strings.Contains(err.Error(), "learning invocation failed") {
+		t.Fatalf("exhaustion hid the call failure: %v", err)
+	}
+}

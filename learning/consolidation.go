@@ -50,6 +50,7 @@ type consolidationRun struct {
 	Sweep     string            `json:"sweep,omitempty"`
 	Attempts  int               `json:"attempts"`
 	Feedback  string            `json:"feedback,omitempty"`
+	LastError string            `json:"last_error,omitempty"`
 	Previous  *Result           `json:"previous,omitempty"`
 	Requested []string          `json:"requested_evidence,omitempty"`
 }
@@ -445,7 +446,11 @@ func maintainConsolidation(ctx context.Context, c config.Config, status *JobStat
 		var result Result
 		for {
 			if s.Active.Attempts >= consolidationRepairs+1 {
-				return fmt.Errorf("consolidation exhausted repair attempts: %s; discard %s", s.Active.Feedback, s.Active.ID)
+				reason := s.Active.Feedback
+				if s.Active.LastError != "" {
+					reason = "last call failed: " + s.Active.LastError
+				}
+				return fmt.Errorf("consolidation exhausted repair attempts: %s; discard %s", reason, s.Active.ID)
 			}
 			input, e := json.Marshal(struct {
 				Task                string            `json:"task"`
@@ -468,8 +473,13 @@ func maintainConsolidation(ctx context.Context, c config.Config, status *JobStat
 			result, e = invokeReviewIn(callCtx, c, input, consolidationInstructions, consolidationSchema, dir)
 			var outputErr *reviewOutputError
 			if e != nil && !errors.As(e, &outputErr) {
+				s.Active.LastError = e.Error()
+				if err = writeJSON(consolidationStatePath(c), s); err != nil {
+					return err
+				}
 				return fmt.Errorf("consolidation review: %w", e)
 			}
+			s.Active.LastError = ""
 			// Source loss is external, not a generation mistake to repair.
 			current, sourceErr := collectNotes(c.Vault.Path, c.Learning.MaxInputBytes)
 			if sourceErr != nil {
