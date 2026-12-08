@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/andrewmarous/trailmix/config"
+	"github.com/andrewmarous/trailmix/retrieval"
 	"github.com/andrewmarous/trailmix/vault"
 	"github.com/gofrs/flock"
 )
@@ -353,4 +354,43 @@ func TestAdapterTimeout(t *testing.T) {
 		t.Fatal("worker did not time out")
 	}
 	assertReviewed(t, c, 0)
+}
+
+func TestWorkerRefreshesSearchIndexAfterPublication(t *testing.T) {
+	c, resultFile := workerFixture(t, "pi", "automatic")
+	c.Retrieval.StateDir = filepath.Join(t.TempDir(), "retrieval")
+	v, _ := vault.Open(c.Vault.Path)
+	if err := v.Write("procedures/retry.md", []byte("# Retry\n\nAlways retry immediately.\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retrieval.IndexConfigured(context.Background(), v, c.Retrieval); err != nil {
+		t.Fatal(err)
+	}
+	setResponse(t, resultFile, lessonResult())
+	s, err := RunOnce(context.Background(), c)
+	if err != nil || s.Status != "completed" || s.IndexError != "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	database, _ := retrieval.DatabasePath(v, c.Retrieval.StateDir)
+	report, err := retrieval.Search(context.Background(), v, retrieval.SearchOptions{Database: database, Mode: "text", Query: "retry", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Warnings) != 0 || len(report.Results) != 1 || report.Results[0].Path != "procedures/retry.md" || !strings.Contains(report.Results[0].Snippet, "verified transient") {
+		t.Fatalf("index is stale after learning: %+v", report)
+	}
+}
+
+func TestWorkerReportsIndexFailureAfterLearning(t *testing.T) {
+	c, resultFile := workerFixture(t, "pi", "automatic")
+	c.Retrieval.StateDir = filepath.Join(t.TempDir(), "retrieval")
+	c.Retrieval.Mode = "hybrid"
+	setResponse(t, resultFile, lessonResult())
+	s, err := RunOnce(context.Background(), c)
+	if err == nil || s.IndexError == "" || s.TurnsCompleted != 1 || !strings.Contains(err.Error(), "run tmix index") {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if LoadFailureStatus(c.Learning.StateDir).IndexError == "" {
+		t.Fatal("index failure was not retained")
+	}
 }

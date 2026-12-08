@@ -29,7 +29,8 @@ See "Maintain navigation" below for how maps are built.
 Search uses an existing local index. Text mode ranks keyword matches with BM25.
 Hybrid mode combines BM25 with local embedding similarity. Results need not contain every query term.
 Changed, deleted, and unsafe sources are excluded, with warnings on stderr.
-`tmix index` rebuilds a stale or missing index.
+Each learning job that runs to completion rebuilds the index after it publishes notes.
+`tmix index` rebuilds a stale or missing index, for example after manual edits or vault sync.
 An empty result does not prove that the store has no relevant information.
 `--limit N` changes the result limit from 10 to a value between 1 and 100.
 Flags must precede positional arguments.
@@ -214,6 +215,7 @@ Do not use session completion or abort commands for navigation proposals.
 
 An invalid map result returns to the model with the validation errors, for at most three attempts.
 A navigation failure does not stop session learning. The job reports it as `navigation_error` and fails after its batches.
+An index rebuild failure does not discard learned notes. The job reports it as `index_error` and fails; run `tmix index` after you correct the retrieval configuration.
 Pending maintenance remains for the next invocation, which does not retry it again within the same run.
 A saved navigation proposal that awaits approval or conflicts with newer notes still pauses lesson publication.
 

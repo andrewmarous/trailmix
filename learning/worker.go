@@ -15,6 +15,7 @@ import (
 
 	"github.com/andrewmarous/trailmix/backup"
 	"github.com/andrewmarous/trailmix/config"
+	"github.com/andrewmarous/trailmix/retrieval"
 	"github.com/andrewmarous/trailmix/vault"
 	"github.com/gofrs/flock"
 )
@@ -26,6 +27,7 @@ type JobStatus struct {
 	ConsolidationOversized []string `json:"consolidation_oversized,omitempty"`
 	NavigationID           string   `json:"navigation_id,omitempty"`
 	NavigationError        string   `json:"navigation_error,omitempty"`
+	IndexError             string   `json:"index_error,omitempty"`
 	Started                string   `json:"started"`
 	Finished               string   `json:"finished,omitempty"`
 	LastSuccess            string   `json:"last_success,omitempty"`
@@ -450,11 +452,17 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 			if status.Status == "awaiting_approval" {
 				return status, nil
 			}
+			// Learning publication is the main writer of vault notes. Rebuild the
+			// search index last so search does not exclude notes changed by this job.
+			refreshSearchIndex(ctx, c, &status)
 			if status.ConsolidationError != "" {
 				return status, fmt.Errorf("consolidation failed; session learning continued: %s", status.ConsolidationError)
 			}
 			if status.NavigationError != "" {
 				return status, fmt.Errorf("navigation failed; learning continued and map maintenance remains pending: %s", status.NavigationError)
+			}
+			if status.IndexError != "" {
+				return status, fmt.Errorf("search index refresh failed; learning completed; run tmix index: %s", status.IndexError)
 			}
 			if status.CoverageErrors > 0 {
 				return status, fmt.Errorf("learning coverage incomplete: %d source/session errors: %s; inspect tmix learning sessions status", status.CoverageErrors, coverageProblem)
@@ -509,6 +517,17 @@ func maintainScheduledConsolidation(ctx context.Context, c config.Config, status
 		return nil
 	}
 	return err
+}
+
+// refreshSearchIndex records an index failure without discarding learned work.
+func refreshSearchIndex(ctx context.Context, c config.Config, status *JobStatus) {
+	v, err := vault.Open(c.Vault.Path)
+	if err == nil {
+		_, err = retrieval.IndexConfigured(ctx, v, c.Retrieval)
+	}
+	if err != nil {
+		status.IndexError = err.Error()
+	}
 }
 
 func maintainNavigationOnce(ctx context.Context, c config.Config, status *JobStatus) {

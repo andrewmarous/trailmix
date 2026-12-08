@@ -40,11 +40,11 @@ func runIndex(ctx context.Context, args []string, root string, cfg config.Retrie
 	}
 	cfg.Runtime = config.Expand(*executable, home)
 	cfg.Model = config.Expand(*model, home)
-	runtime, err := retrievalRuntime(cfg)
+	runtime, err := retrieval.RuntimeFor(cfg)
 	if err != nil {
 		return err
 	}
-	database, err := retrievalDatabase(v, config.Expand(*state, home))
+	database, err := retrieval.DatabasePath(v, config.Expand(*state, home))
 	if err != nil {
 		return err
 	}
