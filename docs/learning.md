@@ -217,7 +217,7 @@ Invocation reports include targeted/completed sessions and turns, completed batc
 The registry directory stores bounded reports in `last_job.json` and `last_failure.json`, not raw harness output.
 Later successful runs preserve the last failure report.
 The updated agent skill checks this status at the start of each interaction and surfaces retained failures, including later successful invocations.
-Refresh copied agent skills after upgrading. Existing agent sessions need the updated operating guide.
+Refresh copied agent skills after upgrading. Existing agent sessions need the updated skill.
 A forced termination can leave a stale `running` status without a final failure report.
 Linux learning services have no total runtime limit because each batch has its own timeout.
 Re-enable an existing Linux learning job after upgrading to install this service change.

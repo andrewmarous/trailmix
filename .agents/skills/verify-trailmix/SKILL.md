@@ -13,7 +13,7 @@ description: Verify changed Trailmix behavior with existing Go tests, isolated C
    | --- | --- |
    | Vault paths, writes, and locking | Tests in `vault/`, including subprocess locking tests. Preserve traversal and symlink rejection. |
    | Learning discovery, review progress, and publication | Tests in `learning/`, `config/`, and `cmd/tmix/`. Preserve cutoff, evidence, baseline, and approval contracts. |
-   | Generated operating guide | Run `make docs` after source changes, then `make docs-check`. Verify contributor instructions survive generation. |
+   | Command reference and skill | Run `make docs` after changes to `guide/`, then `make docs-check`. |
    | CLI packaging | Read `scripts/release.sh`, `tests/release/smoke.sh`, and `RELEASING.md` before local artifact checks. Do not publish a release without approval. |
    | Scheduler installation | Read `tests/scheduler/vm.sh` and `tests/scheduler/smoke.sh`. Use existing CI or an authorized disposable VM. |
    | Learning usefulness | Use `tests/learning/README.md` for an explicitly requested evaluation. Report output quality separately from worker execution. |

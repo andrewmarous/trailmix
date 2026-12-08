@@ -2,14 +2,13 @@
 
 ## Guide maintenance
 
-Edit `guide/operating-guide.md` to change the operating instructions. Then run `make docs`.
-This command updates `AGENTS.md` and `skills/trailmix/SKILL.md` from that source.
-`make docs-check` rejects stale copies. `make test` includes this check.
-The generator preserves handwritten contributor instructions outside the marked block in `AGENTS.md`.
+`guide/operating-guide.md` is the command reference: inputs, outputs, guarantees, and limits. `tmix instructions` prints it.
+`guide/skill.md` holds agent workflows. Run `make docs` to generate `skills/trailmix/SKILL.md` from it.
+`make docs-check` rejects a stale skill. `make test` includes this check.
+`AGENTS.md` carries only a handwritten Trailmix entry line, not the guide.
 Repository-local engineering skills live in `.agents/skills/`, separate from the distributed product skill.
 
-`tmix instructions` prints the same guide from the executable without reading files from the vault.
-Rebuild the executable after changes to the guide.
+`tmix instructions` reads the embedded reference, not files from the vault. Rebuild the executable after changes to it.
 CLI help points agents to this command. Install `skills/trailmix/` in your agent's skill directory to enable skill discovery.
 Trailmix does not install the skill automatically.
 

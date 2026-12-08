@@ -72,7 +72,13 @@ The agent must find `decisions/retries.md` from the quickstart.
 The skill tells agents to save or correct notes only when you ask.
 Installing the skill does **not** enable automatic session learning.
 
-For the complete agent policy, run `tmix instructions` or read the [operating guide](https://github.com/andrewmarous/trailmix/blob/main/guide/operating-guide.md).
+Then add this line to your `AGENTS.md` or `CLAUDE.md` so the agent consults Trailmix before each task:
+
+```markdown
+Before any task, use the trailmix skill to check shared memory for relevant decisions, preferences, and procedures.
+```
+
+For the command reference, run `tmix instructions` or read [guide/operating-guide.md](https://github.com/andrewmarous/trailmix/blob/main/guide/operating-guide.md).
 
 ## Make it yours
 

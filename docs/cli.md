@@ -67,7 +67,7 @@ Text output includes the direction, source path, source line, and resolved targe
 
 The parser preserves order and duplicates. It ignores fenced code, inline code, HTML comments, and escaped opening brackets.
 Links cannot span lines. Standard Markdown links are not wiki links and are not included.
-The operating guide defines resolution rules for written links. A broken link anywhere in the scan causes an error without partial output.
+The command reference (`tmix instructions`) defines resolution rules for written links. A broken link anywhere in the scan causes an error without partial output.
 Fragments are preserved but not validated. Each call scans the vault without a persistent index.
 Files can change during a scan. The results are not a consistent snapshot.
 

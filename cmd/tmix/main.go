@@ -29,8 +29,8 @@ var (
 )
 
 const usage = `Usage: tmix [--config PATH] [--vault PATH] COMMAND [options] [note/query]
-Run tmix instructions for when to search, how to search, what to preserve,
-and how to correct shared memory. Write only on explicit user request.
+Run tmix instructions for the command reference. The trailmix skill describes
+when to search, save, and correct shared memory. Write only on explicit user request.
 Commands:
   learning add [--overwrite] NOTE
                                 Publish manual guidance from stdin without a proposal
@@ -48,7 +48,7 @@ Commands:
                                 Manage macOS launchd or Linux systemd learning jobs
   config init|path|show          Create or inspect shared TOML settings
   update [--check]              Update standalone tmix or check the latest release
-  instructions                  Print the operating guide
+  instructions                  Print the command reference
   init    [--install-obsidian] [--learning-state-dir PATH]
                                 Create the vault and initialize the learning cutoff
   index   [--model PATH] [--runtime PATH] [--state-dir PATH]
