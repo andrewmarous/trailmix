@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trailmix discovery topology</title>
+<style>
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; background:#0f1115; color:#e6e6e6; margin:0; padding:32px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:#9aa0a6; margin-bottom:24px; }
+  .wrap { display:grid; grid-template-columns: 90px 1fr 340px; gap:12px 16px; max-width:1300px; }
+  .lvl { font-weight:700; text-align:right; padding-top:10px; }
+  .lvl small { display:block; font-weight:400; color:#9aa0a6; }
+  .band { border-radius:10px; padding:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start; }
+  .L0 { background:#1d2433; border:1px solid #3b4a6b; }
+  .L1 { background:#1c2a24; border:1px solid #2f5a46; }
+  .LN { background:#2a261b; border:1px solid #6b5a2f; }
+  .L2 { background:#2a1d22; border:1px solid #6b3b4a; }
+  .node { background:#151820; border:1px solid #3a3f4b; border-radius:8px; padding:8px 10px; min-width:180px; flex:1; }
+  .node b { display:block; margin-bottom:2px; }
+  .node code, .note code { background:#0b0d11; padding:1px 4px; border-radius:4px; font-size:12px; }
+  .node .m { color:#9aa0a6; font-size:12px; }
+  .dup { border-color:#e0a23b; box-shadow:0 0 0 1px #e0a23b inset; }
+  .gap { border-style:dashed; border-color:#d0605e; }
+  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:9px; margin-left:4px; vertical-align:1px; }
+  .t-dup { background:#e0a23b; color:#000; }
+  .t-gap { background:#d0605e; color:#000; }
+  .t-stale { background:#b06bd0; color:#000; }
+  .note { font-size:13px; color:#c9ccd1; padding-top:8px; }
+  .arrow { grid-column:2; text-align:center; color:#6b7280; font-size:12px; margin:-6px 0; }
+  .legend { margin-top:28px; max-width:1300px; }
+  .legend li { margin:4px 0; }
+</style>
+</head>
+<body>
+<h1>How an agent discovers information in Trailmix</h1>
+<div class="sub">Ordered from always-loaded context at the top to raw session logs at the bottom. “Hops” means tool calls after the session starts.
+<span class="tag t-dup">duplicate</span> means the same layer has more than one representation.
+<span class="tag t-gap">gap</span> means no read path exists.</div>
+
+<div class="wrap">
+
+  <div class="lvl">L0<small>0 hops<br>always loaded</small></div>
+  <div class="band L0">
+    <div class="node dup"><b>AGENTS.md <span class="tag t-dup">guide copy 1</span></b>
+      Contributor rules + generated operating guide.
+      <div class="m">→ “read <code>preferences/development</code>”, “read <code>navigation/index</code>”, “search when…”</div></div>
+    <div class="node dup"><b>Installed skill <span class="tag t-stale">guide copy 2 · stale</span></b>
+      <code>~/.pi/agent/skills/trailmix/SKILL.md</code>
+      <div class="m">AND-keyword search, no navigation section</div></div>
+    <div class="node dup"><b><code>tmix instructions</code> <span class="tag t-dup">guide copy 3</span></b>
+      Guide embedded in the binary.</div>
+    <div class="node"><b><code>tmix learning schedule status</code></b>
+      Health check, not knowledge.</div>
+  </div>
+  <div class="note">The same guide is delivered three ways. The model can’t tell which copy is current, and every session pays for one in context.</div>
+
+  <div class="arrow">▼ guide points to two parallel entry points ▼</div><div></div><div></div>
+
+  <div class="lvl">L1<small>1–3 hops<br>index</small></div>
+  <div class="band L1">
+    <div class="node dup" style="flex:2"><b>Navigation maps <span class="tag t-dup">entry A</span></b>
+      <code>navigation/index.md</code> (≤12 links, ≤4 KiB)<br>
+      &nbsp;├─ <code>navigation/recent.md</code> — 10 newest learned notes (written by Trailmix)<br>
+      &nbsp;└─ <code>navigation/DOMAIN.md</code> → <code>navigation/DOMAIN/AREA.md</code> → notes
+      <div class="m">Agent-maintained by the learning worker (paid model calls)</div></div>
+    <div class="node dup"><b>Search <span class="tag t-dup">entry B</span></b>
+      <code>tmix search --json …</code><br>BM25 / hybrid embeddings over a local index.
+      <div class="m">Bypasses maps; index may be stale → ask before <code>tmix index</code></div></div>
+  </div>
+  <div class="note">Two indexes reach the same notes. The guide says maps first, then search, without a rule for when to skip either. <code>recent.md</code> is a third, recency-based index inside the maps.</div>
+
+  <div class="arrow">▼ both converge on notes ▼</div><div></div><div></div>
+
+  <div class="lvl">L1.5<small>2–4+ hops<br>curated notes</small></div>
+  <div class="band LN">
+    <div class="node" style="flex:2"><b>Substantive notes</b>
+      <code>tmix read NOTE</code> — preferences/, decisions/, procedures/, experiences/, …</div>
+    <div class="node dup"><b>Lateral graph <span class="tag t-dup">unbounded</span></b>
+      <code>## Related</code> <code>[[links]]</code>, <code>tmix links NOTE</code> (outgoing + backlinks)</div>
+    <div class="node"><b>Evidence pointers</b>
+      <code>trailmix://session/pi/ID?turns=2,7,11-13</code></div>
+  </div>
+  <div class="note">Hierarchical map links and lateral links form two separate graphs over the same notes. Lateral hops have no limit.</div>
+
+  <div class="arrow">▼ pointer is written, but a task agent can’t follow it ▼</div><div></div><div></div>
+
+  <div class="lvl">L2<small>metadata</small></div>
+  <div class="band L2">
+    <div class="node"><b>Session registry</b>
+      <code>~/.local/state/trailmix/learning/registry.json</code>
+      <div class="m">IDs, turn counts, digests, review ranges, cutoff. No transcript bodies.</div></div>
+    <div class="node gap"><b>Review workflow only <span class="tag t-gap">gap</span></b>
+      <code>tmix learning sessions begin | read RUN</code>
+      <div class="m">Snapshots pending turns; no ad hoc “read turns N of session X”</div></div>
+    <div class="node"><b>Consolidation worker</b>
+      Private snapshot + ≤16 exact cited turns.</div>
+  </div>
+  <div class="note">Raw evidence is reachable only by workers and review runs. An interactive agent has no general path from a note to its cited turns.</div>
+
+  <div class="lvl">L3<small>raw</small></div>
+  <div class="band L2" style="opacity:.85">
+    <div class="node"><b>Raw session logs (immutable, machine-local)</b>
+      <code>~/.pi/agent/sessions/**.jsonl</code> · <code>~/.codex/sessions/</code> · <code>~/.codex/archived_sessions/</code>
+      <div class="m">Parsed into logical turns; reasoning, images, system prompts filtered</div></div>
+  </div>
+  <div class="note">Not shared across machines, unlike the vault.</div>
+
+</div>
+
+<div class="legend">
+<b>Consolidation candidates</b>
+<ol>
+  <li><b>L0:</b> one source for the guide. Today the guide has three copies, and one has drifted.</li>
+  <li><b>L1:</b> one index. Choose maps or search, or make one the documented fallback with a clear trigger.</li>
+  <li><b>Notes:</b> one graph. Either rely on hierarchical map links or Related links, not both as traversal paths.</li>
+  <li><b>Recency:</b> <code>recent.md</code> acts as a separate cache inside the index.</li>
+  <li><b>L2:</b> evidence pointers have no read path for task agents.</li>
+</ol>
+<b>Token usage:</b> every session pays for the L0 guide and the <code>navigation/index</code> read. Maps, search, and lateral links can all lead to the same note, so it may be read more than once.
+</div>
+<p class="sub" style="margin-top:16px">Based on the operating guide in AGENTS.md and the installed skill. I couldn’t check the code because the repo directory wasn’t available to the shell.</p>
+</body>
+</html>
