@@ -29,8 +29,8 @@ var (
 )
 
 const usage = `Usage: tmix [--config PATH] [--vault PATH] COMMAND [options] [note/query]
-Run tmix instructions for the command reference. The trailmix skill describes
-when to search, save, and correct shared memory. Write only on explicit user request.
+Run tmix instructions for the command reference and tmix skill show for agent
+workflows. Run tmix skill setup to install the agent skill. Write only on explicit user request.
 Commands:
   learning add [--overwrite] NOTE
                                 Publish manual guidance from stdin without a proposal
@@ -49,6 +49,8 @@ Commands:
   config init|path|show          Create or inspect shared TOML settings
   update [--check]              Update standalone tmix or check the latest release
   instructions                  Print the command reference
+  skill   show|status|setup|remove
+                                Print agent workflows or manage the agent skill stub
   init    [--install-obsidian] [--learning-state-dir PATH]
                                 Create the vault and initialize the learning cutoff
   index   [--model PATH] [--runtime PATH] [--state-dir PATH]
@@ -144,6 +146,10 @@ func runCommand(ctx context.Context, args []string, in io.Reader, out, diagnosti
 			return fmt.Errorf("update takes no positional arguments")
 		}
 		return update.Run(ctx, version, *check, out)
+	}
+
+	if command == "skill" {
+		return runSkill(args[1:], home, out, diagnostics)
 	}
 
 	// Config management needs a path, but not a valid config.

@@ -42,27 +42,21 @@ It preserves existing notes and configuration. It does not enable background job
 
 ## Connect your agent
 
-Install the included Trailmix skill so your agent knows when to search and what to save.
+Install the Trailmix skill so your agent knows when to search and what to save.
 The `tmix` executable must be on the agent's `PATH`.
 
-For a Homebrew installation, choose your agent:
-
-### Pi
-
 ```sh
-mkdir -p ~/.pi/agent/skills
-cp -R "$(brew --prefix trailmix)/share/trailmix/skills/trailmix" ~/.pi/agent/skills/
+tmix skill setup --dry-run   # review what would change
+tmix skill setup
 ```
 
-### Claude Code
+Setup writes a small stub skill into the agents it finds: `~/.claude/skills` for Claude Code, and `~/.agents/skills` for Codex, OpenCode, and Pi.
+Use `--agent NAME` to choose agents and `--project` to install into the current repository.
+It never replaces a `trailmix` skill that it did not install unless you pass `--force`.
 
-```sh
-mkdir -p ~/.claude/skills
-cp -R "$(brew --prefix trailmix)/share/trailmix/skills/trailmix" ~/.claude/skills/
-```
-
-For a release archive or repository checkout, use `skills/trailmix` as the source path instead.
-Run the copy command from the extracted archive or repository directory.
+The stub runs `tmix skill show`, which prints the workflow guide from your installed `tmix`.
+Upgrading `tmix` updates the guidance; nothing rewrites your skill directories.
+`tmix skill status` reports outdated stubs, and `tmix skill remove` uninstalls them.
 
 Restart your agent session, then ask:
 

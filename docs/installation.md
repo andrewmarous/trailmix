@@ -41,12 +41,12 @@ The destination directory must be writable. The updater does not invoke `sudo`.
 
 Checksums detect corruption but do not authenticate a release independently of GitHub and HTTPS.
 Updates preserve vaults, configuration, learning progress, and scheduler settings. Existing jobs finish with the old executable.
-Agent skills remain unchanged. Refresh copied skills separately with the installation instructions.
+Agent skills remain unchanged. Installed skill stubs load their guide from the new executable; run `tmix skill status` to check for an outdated stub.
 After an upgrade, run `tmix --version` and `tmix sync --status` if you use automatic sync.
 Before using session learning, rerun `tmix init` to initialize any missing machine-local cutoff.
 
 Before uninstalling, run `tmix learning schedule disable` if you enabled scheduled learning.
 Run `tmix sync --disable` if you enabled automatic sync.
-Then run `brew uninstall trailmix`, or remove your manually installed executable and agent skill.
+Then run `brew uninstall trailmix`, or remove your manually installed executable. Run `tmix skill remove` first to remove agent skill stubs.
 Uninstallation does not remove `~/.trailmix`, remote backups, or user configuration.
 

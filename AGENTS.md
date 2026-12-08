@@ -60,4 +60,4 @@ For installation, fresh clones, or sync recovery, read [the setup guide](docs/is
 
 Before any task, use the trailmix skill to check shared memory for relevant decisions, preferences, and procedures.
 
-Product docs are generated: edit `guide/operating-guide.md` (`tmix instructions`) and `guide/skill.md` (`skills/trailmix/SKILL.md`), then run `make docs`.
+Agent docs are embedded in the binary: `guide/operating-guide.md` (`tmix instructions`), `guide/skill.md` (`tmix skill show`), and `guide/stub.md` (installed `SKILL.md`). `make docs` copies the stub to `skills/trailmix/SKILL.md`.

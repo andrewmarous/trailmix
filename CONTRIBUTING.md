@@ -3,14 +3,15 @@
 ## Guide maintenance
 
 `guide/operating-guide.md` is the command reference: inputs, outputs, guarantees, and limits. `tmix instructions` prints it.
-`guide/skill.md` holds agent workflows. Run `make docs` to generate `skills/trailmix/SKILL.md` from it.
-`make docs-check` rejects a stale skill. `make test` includes this check.
+`guide/skill.md` holds agent workflows. `tmix skill show` prints it.
+`guide/stub.md` is the `SKILL.md` that `tmix skill setup` installs; it loads the workflows from the binary.
+Change the stub rarely: any change marks installed copies outdated. Run `make docs` to copy it to `skills/trailmix/SKILL.md`.
+`make docs-check` rejects a stale copy. `make test` includes this check.
 `AGENTS.md` carries only a handwritten Trailmix entry line, not the guide.
 Repository-local engineering skills live in `.agents/skills/`, separate from the distributed product skill.
 
 `tmix instructions` reads the embedded reference, not files from the vault. Rebuild the executable after changes to it.
-CLI help points agents to this command. Install `skills/trailmix/` in your agent's skill directory to enable skill discovery.
-Trailmix does not install the skill automatically.
+Users install the stub with `tmix skill setup`. Trailmix never installs or updates skills automatically.
 
 ## Build
 

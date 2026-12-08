@@ -184,7 +184,7 @@ func (u updater) run(ctx context.Context, current string, check bool, out io.Wri
 	if err = os.Rename(staged.Name(), target); err != nil {
 		return fmt.Errorf("replace executable: %w", err)
 	}
-	_, err = fmt.Fprintf(out, "Updated tmix %s → %s. Skills and user data were not changed.\n", current, release.Tag)
+	_, err = fmt.Fprintf(out, "Updated tmix %s → %s. User data was not changed.\nAgent skills load their guide from tmix; run tmix skill status to check installed skill stubs.\n", current, release.Tag)
 	return err
 }
 

@@ -2,7 +2,7 @@
 
 Trailmix is one global, shared Markdown memory store.
 This reference describes what each command does: its inputs, outputs, guarantees, and limits.
-The `trailmix` skill describes when to use these commands. Install it from `skills/trailmix/`.
+`tmix skill show` prints the workflows that describe when to use these commands. `tmix skill setup` installs the agent skill that loads them.
 
 ## Learning health
 

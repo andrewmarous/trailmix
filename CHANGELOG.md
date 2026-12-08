@@ -7,6 +7,8 @@
 - Add hourly learning-job installation through macOS launchd and Linux systemd user timers.
 - Add readiness checks, worker status, publication conflict checks, and interrupted-job recovery.
 - Retain legacy remote configuration until an explicit remote edit migrates it into TOML.
+- Ship the agent skill as a stub that loads workflows from `tmix skill show`. Install it with `tmix skill setup`; check it with `tmix skill status`.
+- Remove the operating guide from `AGENTS.md`. `tmix instructions` is now a command reference; workflows moved to the skill.
 
 ## Trailmix v0.1.0
 
