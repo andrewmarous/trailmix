@@ -121,7 +121,7 @@ func TestNavigationFailureRetainsLessonsAndRetriesBeforeLearning(t *testing.T) {
 	}
 }
 func TestNavigationEmptyVaultAndPartialPublication(t *testing.T) {
-	for _, h := range []string{"pi", "codex"} {
+	for _, h := range []string{"pi", "codex", "claude"} {
 		t.Run(h, func(t *testing.T) {
 			c, _ := workerFixture(t, h, "automatic")
 			c.Learning.Sources.Pi = ""

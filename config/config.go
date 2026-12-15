@@ -151,8 +151,8 @@ func Expand(s, home string) string {
 }
 func (c Config) ValidateLearning() error {
 	l := c.Learning
-	if l.Harness != "pi" && l.Harness != "codex" {
-		return fmt.Errorf("set learning.harness to pi or codex in config.toml")
+	if l.Harness != "pi" && l.Harness != "codex" && l.Harness != "claude" {
+		return fmt.Errorf("set learning.harness to pi, codex, or claude in config.toml")
 	}
 	if l.Publication != "automatic" && l.Publication != "proposals" {
 		return fmt.Errorf("explicitly set learning.publication to automatic or proposals")
@@ -179,7 +179,7 @@ func (s Schedule) Duration() (time.Duration, error) {
 	return d, nil
 }
 
-const Template = `# Machine-local settings. Authenticate through Pi or Codex, not this file.
+const Template = `# Machine-local settings. Authenticate through Pi, Codex, or Claude Code, not this file.
 # Named remotes can be managed with tmix remote; legacy remotes migrate on edit.
 [sync]
 remote = "origin"
@@ -198,7 +198,7 @@ model = "" # Required for hybrid: installed Qwen3-Embedding-0.6B GGUF.
 # state_dir = "/absolute/path/to/local/index" # Default: vault-scoped machine cache.
 
 [learning]
-# Select pi or codex and explicitly select automatic or proposals.
+# Select pi, codex, or claude and explicitly select automatic or proposals.
 harness = ""
 executable = ""
 model = "" # Empty uses the harness default.

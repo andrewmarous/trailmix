@@ -117,9 +117,12 @@ func Doctor(ctx context.Context, c config.Config) error {
 	}
 	args := []string{"--help"}
 	required := []string{"--print", "--no-tools", "--no-session", "--no-extensions", "--no-context-files", "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-approve"}
-	if c.Learning.Harness == "codex" {
+	switch c.Learning.Harness {
+	case "codex":
 		args = []string{"exec", "--help"}
 		required = []string{"--ephemeral", "--output-schema", "--output-last-message", "--sandbox", "--skip-git-repo-check", "--disable"}
+	case "claude":
+		required = []string{"--print", "--safe-mode", "--restricted", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--tools", "--permission-mode", "--permission-prompts", "--output-format", "--json-schema", "--system-prompt"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -197,6 +200,15 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		}
 		args = []string{"exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "hooks", "--disable", "apps", "--disable", "browser_use", "--disable", "computer_use", "--color", "never", "-c", "approval_policy=\"never\"", "-c", "project_doc_max_bytes=0", "-c", "mcp_servers={}", "-c", "web_search=\"disabled\"", "--output-schema", schema, "--output-last-message", output}
 	}
+	if c.Learning.Harness == "claude" {
+		// Safe mode skips CLAUDE.md, hooks, plugins, and MCP servers. Restricted
+		// mode and dontAsk each confine consolidation reads to the bundle.
+		tools := ""
+		if readDir != "" {
+			tools = "Read,Grep,Glob"
+		}
+		args = []string{"--print", "--safe-mode", "--restricted", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools, "--permission-mode", "dontAsk", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--json-schema", schemaText, "--system-prompt", instructions}
+	}
 	guardStatus := filepath.Join(work, "guard-status")
 	if readDir != "" {
 		if c.Learning.Harness == "pi" {
@@ -205,7 +217,7 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 				return Result{}, err
 			}
 			args = append(args, "--extension", guard)
-		} else {
+		} else if c.Learning.Harness == "codex" {
 			// A named, fail-closed profile restricts shell inspection to the
 			// bundle and OS runtime files, without host home or network access.
 			filtered := make([]string, 0, len(args))
@@ -245,9 +257,18 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		activity = &consolidationActivity{output: &stdout, cancel: stop}
 		cmd.Stdout = activity
 	}
+	stream := &claudeStream{cancel: stop}
+	if c.Learning.Harness == "claude" {
+		cmd.Stdout = stream
+	}
 	cmd.Stderr = &stderr
 	prepareProcess(cmd)
-	if err = cmd.Run(); err != nil {
+	err = cmd.Run()
+	_, _ = stream.Write([]byte{'\n'})
+	if stream.exhausted {
+		return Result{}, fmt.Errorf("Claude Code exceeded its harness activity/output budget")
+	}
+	if err != nil {
 		if readDir != "" && c.Learning.Harness == "pi" {
 			if reason, e := os.ReadFile(guardStatus); e == nil && string(reason) != "ready" {
 				return Result{}, fmt.Errorf("%s", reason)
@@ -285,6 +306,17 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 			return Result{}, err
 		}
 	}
+	if c.Learning.Harness == "claude" {
+		var final struct {
+			Subtype string          `json:"subtype"`
+			IsError bool            `json:"is_error"`
+			Output  json.RawMessage `json:"structured_output"`
+		}
+		if e := json.Unmarshal(stream.final, &final); e != nil || final.IsError || final.Subtype != "success" {
+			return Result{}, fmt.Errorf("Claude Code did not produce a successful result (%s)", final.Subtype)
+		}
+		b = final.Output
+	}
 	r, err := decodeResult(b)
 	if err == nil && readDir == "" && r.RequestEvidence != nil {
 		err = fmt.Errorf("evidence requests are only permitted in consolidation")
@@ -296,3 +328,41 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 }
 
 type reviewOutputError struct{ error }
+
+// claudeStream keeps only Claude Code's final result event and bounds
+// assistant activity, as Codex consolidation does.
+type claudeStream struct {
+	cancel    context.CancelFunc
+	pending   []byte
+	final     []byte
+	items     int
+	exhausted bool
+}
+
+func (w *claudeStream) Write(b []byte) (int, error) {
+	w.pending = append(w.pending, b...)
+	for {
+		i := bytes.IndexByte(w.pending, '\n')
+		if i < 0 {
+			break
+		}
+		var event struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(w.pending[:i], &event) == nil {
+			switch event.Type {
+			case "assistant":
+				w.items++
+			case "result":
+				w.final = append([]byte(nil), w.pending[:i]...)
+			}
+		}
+		w.pending = w.pending[i+1:]
+	}
+	if w.items > 48 || len(w.pending) > 1024*1024 || len(w.final) > 2*resultLimit {
+		w.exhausted = true
+		w.pending = nil
+		w.cancel()
+	}
+	return len(b), nil
+}

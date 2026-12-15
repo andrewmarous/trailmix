@@ -34,7 +34,7 @@ func correctedConsolidation() Result {
 }
 
 func TestConsolidationPublishesAndRefreshesMapsWithoutReviewProgress(t *testing.T) {
-	for _, h := range []string{"pi", "codex"} {
+	for _, h := range []string{"pi", "codex", "claude"} {
 		t.Run(h, func(t *testing.T) {
 			c, response := consolidationFixture(t, h, "automatic")
 			setResponse(t, response, correctedConsolidation())

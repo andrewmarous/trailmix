@@ -50,15 +50,22 @@ func workerFixture(t *testing.T, harness, policy string) (config.Config, string)
 	c.Learning.Executable = filepath.Join(home, harness)
 	script := `#!/bin/sh
 if [ "$1" = "--help" ] || [ "$2" = "--help" ]; then
- echo '--print --no-tools --no-session --no-extensions --no-context-files --no-mcp --no-skills --no-prompt-templates --no-themes --no-approve --ephemeral --output-schema --output-last-message --sandbox --skip-git-repo-check --disable'
+ echo '--print --no-tools --no-session --no-extensions --no-context-files --no-mcp --no-skills --no-prompt-templates --no-themes --no-approve --ephemeral --output-schema --output-last-message --sandbox --skip-git-repo-check --disable --safe-mode --restricted --no-session-persistence --strict-mcp-config --disable-slash-commands --tools --permission-mode --permission-prompts --output-format --json-schema --system-prompt'
  exit 0
 fi
 printf '%s\n' "$@" > '` + filepath.Join(home, "args") + `'
 output=''
+claude=''
 while [ "$#" -gt 0 ]; do
  if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
+ if [ "$1" = "--json-schema" ]; then claude=1; fi
  shift
 done
+emit() {
+ if [ -n "$output" ]; then cp "$1" "$output"
+ elif [ -n "$claude" ]; then printf '{"type":"system","subtype":"init"}\n{"type":"result","subtype":"success","is_error":false,"structured_output":%s}\n' "$(cat "$1")"
+ else cat "$1"; fi
+}
 cat > '` + filepath.Join(home, "request.json") + `'
 if grep -q '"task":"consolidation"' '` + filepath.Join(home, "request.json") + `'; then
  if [ -n "$TMIX_CONSOLIDATION_GUARD_STATUS" ]; then printf ready > "$TMIX_CONSOLIDATION_GUARD_STATUS"; fi
@@ -69,7 +76,7 @@ if grep -q '"task":"consolidation"' '` + filepath.Join(home, "request.json") + `
   printf '{"summary":"No consolidation needed.","changes":[],"completed":[%s]}' "$completed" > '` + filepath.Join(home, "consolidation-default.json") + `'
   result='` + filepath.Join(home, "consolidation-default.json") + `'
  fi
- if [ -n "$output" ]; then cp "$result" "$output"; else cat "$result"; fi
+ emit "$result"
  exit 0
 fi
 cp '` + filepath.Join(home, "request.json") + `' '` + filepath.Join(home, "input.json") + `'
@@ -80,7 +87,7 @@ if grep -q '"task":"navigation"' '` + filepath.Join(home, "input.json") + `'; th
   printf '%s' '{"summary":"Navigation already describes the available topics.","changes":[]}' > "$result"
  fi
 fi
-if [ -n "$output" ]; then cp "$result" "$output"; else cat "$result"; fi
+emit "$result"
 `
 	if err := os.WriteFile(c.Learning.Executable, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -134,7 +141,7 @@ func TestWorkerDrainsAllSessionsInBatches(t *testing.T) {
 }
 
 func TestAdaptersAndBoundedWorker(t *testing.T) {
-	for _, h := range []string{"pi", "codex"} {
+	for _, h := range []string{"pi", "codex", "claude"} {
 		t.Run(h, func(t *testing.T) {
 			c, _ := workerFixture(t, h, "automatic")
 			if err := Doctor(context.Background(), c); err != nil {
@@ -156,6 +163,11 @@ func TestAdaptersAndBoundedWorker(t *testing.T) {
 			}
 			if h == "codex" && (!strings.Contains(string(args), "read-only") || strings.Contains(string(args), "dangerously")) {
 				t.Fatal("unsafe Codex arguments")
+			}
+			for _, want := range []string{"--safe-mode\n", "--restricted\n", "--no-session-persistence\n", "--strict-mcp-config\n", "--tools\n\n", "dontAsk\n"} {
+				if h == "claude" && !strings.Contains(string(args), want) {
+					t.Fatalf("unsafe Claude Code arguments, missing %q: %s", want, args)
+				}
 			}
 		})
 	}
@@ -392,5 +404,40 @@ func TestWorkerReportsIndexFailureAfterLearning(t *testing.T) {
 	}
 	if LoadFailureStatus(c.Learning.StateDir).IndexError == "" {
 		t.Fatal("index failure was not retained")
+	}
+}
+
+func TestClaudeCodeResults(t *testing.T) {
+	c, _ := workerFixture(t, "claude", "automatic")
+	dir := filepath.Dir(c.Learning.Executable)
+	ok := `{"type":"result","subtype":"success","is_error":false,"structured_output":{"summary":"Nothing.","changes":[]}}`
+	for name, tc := range map[string]struct {
+		stdout, readDir string
+		wantErr         string
+	}{
+		"success":       {stdout: ok},
+		"consolidation": {stdout: ok, readDir: dir},
+		"error result":  {stdout: `{"type":"result","subtype":"error_during_execution","is_error":true}`, wantErr: "error_during_execution"},
+		"no output":     {stdout: `{"type":"result","subtype":"success","is_error":false}`, wantErr: "invalid harness result"},
+		"no result":     {stdout: `{"type":"system"}`, wantErr: "did not produce"},
+		"budget":        {stdout: strings.Repeat(`{"type":"assistant"}`+"\n", 49) + ok, wantErr: "budget"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + filepath.Join(dir, "args") + "'\ncat >/dev/null\ncat <<'EOF'\n" + tc.stdout + "\nEOF\n"
+			if err := os.WriteFile(c.Learning.Executable, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			r, err := invokeReviewIn(context.Background(), c, []byte(`{}`), "instructions", resultSchema, tc.readDir)
+			if tc.wantErr == "" && (err != nil || r.Summary != "Nothing.") {
+				t.Fatalf("%+v %v", r, err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("want %q, got %v", tc.wantErr, err)
+			}
+			args, _ := os.ReadFile(filepath.Join(dir, "args"))
+			if tc.readDir != "" && !strings.Contains(string(args), "--tools\nRead,Grep,Glob\n") {
+				t.Fatalf("consolidation tools: %s", args)
+			}
+		})
 	}
 }
