@@ -190,7 +190,7 @@ func (r *Registry) Scan(sources []Source) error {
 		r.Sources = sources
 	}
 	for _, source := range r.Sources {
-		if source.Harness != "pi" && source.Harness != "codex" {
+		if source.Harness != "pi" && source.Harness != "codex" && source.Harness != "claude" {
 			return fmt.Errorf("unsupported harness %q", source.Harness)
 		}
 		if !filepath.IsAbs(source.Root) {
@@ -227,6 +227,10 @@ func (r *Registry) Scan(sources []Source) error {
 				return nil
 			}
 
+			// Subagent transcripts reuse the parent session ID; v1 reviews only main sessions.
+			if d.IsDir() && source.Harness == "claude" && d.Name() == "subagents" {
+				return filepath.SkipDir
+			}
 			// sometimes Codex will compress its transcripts
 			compressedCodex := source.Harness == "codex" && strings.HasSuffix(path, ".jsonl.zst")
 			if d.IsDir() || (filepath.Ext(path) != ".jsonl" && !compressedCodex) {

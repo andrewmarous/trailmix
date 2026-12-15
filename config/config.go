@@ -37,6 +37,7 @@ type Sources struct {
 	Pi           string `toml:"pi"`
 	Codex        string `toml:"codex"`
 	CodexArchive string `toml:"codex_archive"`
+	Claude       string `toml:"claude"`
 }
 type Learning struct {
 	Sources       Sources  `toml:"sources"`
@@ -77,6 +78,7 @@ func Defaults(home string) Config {
 		Pi:           filepath.Join(home, ".pi", "agent", "sessions"),
 		Codex:        filepath.Join(home, ".codex", "sessions"),
 		CodexArchive: filepath.Join(home, ".codex", "archived_sessions"),
+		Claude:       filepath.Join(home, ".claude", "projects"),
 	}
 	return c
 }
@@ -118,7 +120,7 @@ func Load(path, home string) (Config, error) {
 			return c, fmt.Errorf("retrieval.runtime must be an absolute path or command name")
 		}
 	}
-	for _, root := range []*string{&c.Learning.Sources.Pi, &c.Learning.Sources.Codex, &c.Learning.Sources.CodexArchive} {
+	for _, root := range []*string{&c.Learning.Sources.Pi, &c.Learning.Sources.Codex, &c.Learning.Sources.CodexArchive, &c.Learning.Sources.Claude} {
 		if *root != "" {
 			*root = Expand(*root, home)
 			if !filepath.IsAbs(*root) {
@@ -212,6 +214,7 @@ max_input_bytes = 2097152
 # pi = "~/.pi/agent/sessions"
 # codex = "~/.codex/sessions"
 # codex_archive = "~/.codex/archived_sessions"
+# claude = "~/.claude/projects"
 
 [learning.schedule]
 interval = "1h"

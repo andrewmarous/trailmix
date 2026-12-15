@@ -34,10 +34,20 @@ type entry struct {
 	Timestamp string          `json:"timestamp"`
 	ID        string          `json:"id"`
 	Parent    *string         `json:"parentId"`
-	Version   int             `json:"version"`
+	Version   json.RawMessage `json:"version"` // Claude Code writes a string
 	CWD       string          `json:"cwd"`
 	Message   json.RawMessage `json:"message"`
 	Payload   json.RawMessage `json:"payload"`
+	// Claude Code records.
+	UUID              string  `json:"uuid"`
+	ParentUUID        *string `json:"parentUuid"`
+	LogicalParentUUID string  `json:"logicalParentUuid"`
+	SessionID         string  `json:"sessionId"`
+	Subtype           string  `json:"subtype"`
+	IsMeta            bool    `json:"isMeta"`
+	IsSidechain       bool    `json:"isSidechain"`
+	IsCompactSummary  bool    `json:"isCompactSummary"`
+	SourceToolUUID    string  `json:"sourceToolAssistantUUID"`
 }
 
 // Only complete JSONL records are consumed. An in-progress final line waits for
@@ -99,6 +109,8 @@ func parse(path, harness string) (transcript, error) {
 		return parsePi(es)
 	case "codex":
 		return parseCodex(es)
+	case "claude":
+		return parseClaude(es)
 	default:
 		return transcript{}, fmt.Errorf("unsupported harness %q", harness)
 	}
@@ -129,8 +141,8 @@ func evidence(role string, content json.RawMessage) Event {
 func parsePi(es []entry) (transcript, error) {
 	h := es[0]
 	t := transcript{ID: h.ID, CWD: h.CWD, Turns: []Turn{}}
-	if h.Type != "session" || h.ID == "" || (h.Version != 2 && h.Version != 3) {
-		return t, fmt.Errorf("unsupported Pi session header/version %d", h.Version)
+	if h.Type != "session" || h.ID == "" || (string(h.Version) != "2" && string(h.Version) != "3") {
+		return t, fmt.Errorf("unsupported Pi session header/version %s", h.Version)
 	}
 	// Follow the last entry's parent chain. Sibling branches must not become
 	// one fictitious conversation. Raw history is retained across compaction.
@@ -334,6 +346,198 @@ func parseCodex(es []entry) (transcript, error) {
 	}
 	return t, nil
 }
+
+type claudeMessage struct {
+	ID      string          `json:"id"`
+	Content json.RawMessage `json:"content"`
+	Stop    string          `json:"stop_reason"`
+}
+
+// Claude Code links records by parentUuid. Parallel tool calls split one
+// assistant message into sibling records, so the latest branch also keeps
+// blocks sharing its assistant message IDs and their tool results.
+func claudePath(es []entry) (map[string]bool, error) {
+	nodes := map[string]entry{}
+	leaf := ""
+	for _, e := range es {
+		if e.UUID == "" || e.IsSidechain {
+			continue
+		}
+		if _, exists := nodes[e.UUID]; exists {
+			return nil, fmt.Errorf("duplicate Claude Code entry UUID %s", e.UUID)
+		}
+		nodes[e.UUID] = e
+		leaf = e.UUID
+	}
+	path := map[string]bool{}
+	messages := map[string]bool{}
+	for leaf != "" {
+		if path[leaf] {
+			return nil, fmt.Errorf("cycle in Claude Code history")
+		}
+		e, ok := nodes[leaf]
+		if !ok {
+			return nil, fmt.Errorf("missing Claude Code parent %s", leaf)
+		}
+		path[leaf] = true
+		if e.Type == "assistant" {
+			var m claudeMessage
+			_ = json.Unmarshal(e.Message, &m)
+			messages[m.ID] = m.ID != ""
+		}
+		// Compaction starts a new chain whose logical parent is the old history.
+		leaf = e.LogicalParentUUID
+		if e.ParentUUID != nil {
+			leaf = *e.ParentUUID
+		}
+	}
+	for _, e := range es {
+		if e.UUID == "" || e.IsSidechain || path[e.UUID] {
+			continue
+		}
+		var m claudeMessage
+		_ = json.Unmarshal(e.Message, &m)
+		if (e.Type == "assistant" && messages[m.ID]) || (e.Type == "user" && e.SourceToolUUID != "" && path[e.SourceToolUUID]) {
+			path[e.UUID] = true
+		}
+	}
+	return path, nil
+}
+
+// claudeContent keeps text, tool calls, and tool results. Thinking and image
+// blocks, including images nested in tool results, are excluded.
+func claudeContent(content json.RawMessage) (json.RawMessage, bool) {
+	var blocks []map[string]json.RawMessage
+	if json.Unmarshal(content, &blocks) != nil || blocks == nil {
+		return content, false
+	}
+	kept := []map[string]json.RawMessage{}
+	toolResult := false
+	for _, b := range blocks {
+		var kind string
+		_ = json.Unmarshal(b["type"], &kind)
+		keys := []string{}
+		switch kind {
+		case "text":
+			keys = []string{"type", "text"}
+		case "tool_use":
+			keys = []string{"type", "id", "name", "input"}
+		case "tool_result":
+			toolResult = true
+			keys = []string{"type", "tool_use_id", "is_error", "content"}
+			if nested, ok := b["content"]; ok {
+				b["content"], _ = claudeContent(nested)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		block := map[string]json.RawMessage{}
+		for _, k := range keys {
+			if v, ok := b[k]; ok {
+				block[k] = v
+			}
+		}
+		kept = append(kept, block)
+	}
+	out, _ := json.Marshal(kept)
+	return out, toolResult
+}
+
+// claudePrompt reports whether a user record is a person's request. Meta
+// records, compaction summaries, command output, and notifications are not.
+func claudePrompt(e entry, content json.RawMessage) bool {
+	if e.IsMeta || e.IsCompactSummary {
+		return false
+	}
+	var text string
+	if json.Unmarshal(content, &text) != nil {
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(content, &blocks)
+		if len(blocks) == 0 || blocks[0].Type != "text" {
+			return len(blocks) > 0 && blocks[0].Type == "image"
+		}
+		text = blocks[0].Text
+	}
+	text = strings.TrimSpace(text)
+	for _, prefix := range []string{"<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<task-notification>", "<agent-message", "[Request interrupted by user"} {
+		if strings.HasPrefix(text, prefix) {
+			return false
+		}
+	}
+	return text != ""
+}
+
+func parseClaude(es []entry) (transcript, error) {
+	t := transcript{Turns: []Turn{}}
+	for _, e := range es {
+		if t.ID == "" {
+			t.ID = e.SessionID
+		}
+		if t.CWD == "" {
+			t.CWD = e.CWD
+		}
+	}
+	if t.ID == "" {
+		return t, fmt.Errorf("Claude Code session has no session ID")
+	}
+	path, err := claudePath(es)
+	if err != nil {
+		return t, err
+	}
+	var current *Turn
+	markers, ended, unmarked := false, false, false
+	for _, e := range es {
+		if !path[e.UUID] {
+			continue
+		}
+		if e.Type == "system" && e.Subtype == "turn_duration" {
+			markers = true
+			if current != nil {
+				current.CompletedAt = e.Timestamp
+				t.Turns = append(t.Turns, *current)
+				current = nil
+			}
+			continue
+		}
+		if e.Type != "user" && e.Type != "assistant" {
+			continue
+		}
+		var m claudeMessage
+		if err := json.Unmarshal(e.Message, &m); err != nil {
+			return t, err
+		}
+		content, toolResult := claudeContent(m.Content)
+		if e.Type == "assistant" {
+			if current != nil && string(content) != "[]" {
+				current.Events = append(current.Events, Event{Role: "assistant", Content: content})
+			}
+			ended = ended || (current != nil && m.Stop == "end_turn")
+			continue
+		}
+		switch {
+		case toolResult:
+			if current != nil {
+				current.Events = append(current.Events, Event{Role: "tool_result", Content: content})
+			}
+		case claudePrompt(e, m.Content):
+			// A new request replaces an unfinished turn; its work is excluded.
+			unmarked = unmarked || (ended && !markers)
+			current = &Turn{ID: e.UUID, Events: []Event{{Role: "user", Content: content}}}
+			ended = false
+		case !e.IsMeta && strings.Contains(string(m.Content), "[Request interrupted by user"):
+			current = nil
+		}
+	}
+	if unmarked && !markers {
+		return t, fmt.Errorf("unsupported Claude Code completion format: no turn_duration records")
+	}
+	return t, nil
+}
+
 func hasUser(t Turn) bool {
 	for _, e := range t.Events {
 		if e.Role == "user" {

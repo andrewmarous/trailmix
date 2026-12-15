@@ -43,7 +43,7 @@ func TestSessionsCLIConfigurationAndProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(root, "config.toml")
-	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("[learning.sources]\npi = %q\ncodex = \"\"\ncodex_archive = %q\n", pi, archive)), 0600); err != nil {
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("[learning.sources]\npi = %q\ncodex = \"\"\ncodex_archive = %q\nclaude = \"\"\n", pi, archive)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	call := func(input string, args ...string) ([]byte, error) {
@@ -59,7 +59,7 @@ func TestSessionsCLIConfigurationAndProgress(t *testing.T) {
 		}
 		return b
 	}
-	must("", "--pi-root", pi, "--codex-root", "", "--codex-archive-root", archive, "scan")
+	must("", "--pi-root", pi, "--codex-root", "", "--codex-archive-root", archive, "--claude-root", "", "scan")
 	var registry learning.Registry
 	if err := json.Unmarshal(must("", "status"), &registry); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestSessionsBeginPersistsCoverageErrors(t *testing.T) {
 	var out bytes.Buffer
 	state := filepath.Join(home, "state")
 	initializeTestLearning(t, state)
-	args := []string{"learning", "sessions", "--state-dir", state, "--pi-root", "", "--codex-root", "", "--codex-archive-root", "", "begin"}
+	args := []string{"learning", "sessions", "--state-dir", state, "--pi-root", "", "--codex-root", "", "--codex-archive-root", "", "--claude-root", "", "begin"}
 	if err := run(args, strings.NewReader(""), &out, &out); err == nil {
 		t.Fatal("empty run accepted")
 	}

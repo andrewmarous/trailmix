@@ -57,12 +57,12 @@ Use the session review workflow below when the user requests a learning review.
 Learning covers verified technical procedures and debugging lessons.
 Personal preferences and full transcripts require separate, explicit permission.
 
-### Discover Pi and Codex sessions
+### Discover Pi, Codex, and Claude Code sessions
 
 Use `tmix learning sessions` to track turns across harnesses on this computer.
 These commands track review progress. The worker and scheduler below execute learning jobs.
 
-Default sources are `~/.pi/agent/sessions`, `~/.codex/sessions`, and `~/.codex/archived_sessions`.
+Default sources are `~/.pi/agent/sessions`, `~/.codex/sessions`, `~/.codex/archived_sessions`, and `~/.claude/projects`.
 Discovery scans these directories recursively for JSONL transcripts.
 The registry identifies sessions by harness and native session ID, not by file path.
 Moving a Codex session into its archive preserves its review progress.
@@ -70,8 +70,12 @@ Moving a Codex session into its archive preserves its review progress.
 A turn contains a user request and the assistant's response work, including tool calls and results.
 Pi turns complete at an assistant message with `stopReason: stop`.
 Codex turns complete at a matching `task_complete` event, or an explicit legacy `final_answer` without task events.
+Claude Code turns start at a request a person typed and complete at a `turn_duration` record.
+Turns started by task notifications, agent messages, or local command output are excluded.
+Claude Code subagent transcripts under `subagents/` are not discovered.
+Claude Code deletes transcripts after its `cleanupPeriodDays` setting (default 30 days); deleted sessions report as not found.
 Aborted and unfinished turns do not count as completed turns.
-Pi uses the latest recorded branch's raw history, including pre-compaction evidence, rather than concatenating sibling branches.
+Pi and Claude Code use the latest recorded branch's raw history, including pre-compaction evidence, rather than concatenating sibling branches.
 System prompts, reasoning blocks, binary images, and duplicate Codex event mirrors are excluded from review packets.
 
 Each session records `completed_turns`, `before_cutoff_turns`, `reviewed_turns`, and `pending_turns`.
@@ -134,7 +138,7 @@ A later cutoff limits current eligibility while retaining those reviews.
 For isolated evaluation, run `tmix init --learning-state-dir PATH` with a temporary vault.
 Use the same registry with `tmix learning sessions --state-dir PATH scan`.
 To evaluate historical sessions, explicitly set an earlier cutoff in that registry.
-Use `--pi-root`, `--codex-root`, and `--codex-archive-root` before `scan` or `begin` to override source directories.
+Use `--pi-root`, `--codex-root`, `--codex-archive-root`, and `--claude-root` before `scan` or `begin` to override source directories.
 An empty root disables that source. CLI overrides apply only to that invocation.
 Run `tmix learning sessions help` for all commands. All command results use JSON.
 
@@ -148,7 +152,7 @@ Set `vault.path` and explicitly select `learning.harness` (`pi` or `codex`) and 
 Optional executable and model settings select the harness binary and model; empty values use harness defaults.
 Authenticate through the harness. Keep credentials out of TOML.
 Optional `learning.state_dir` selects the registry.
-Under `[learning.sources]`, `pi`, `codex`, and `codex_archive` override source roots; empty strings disable sources.
+Under `[learning.sources]`, `pi`, `codex`, `codex_archive`, and `claude` override source roots; empty strings disable sources.
 Omitted roots use the default directories. CLI source flags override TOML only for that scan or begin command.
 The registry records the last scan's sources for diagnostics. It does not configure future scans.
 
@@ -254,7 +258,7 @@ Discard does not undo published writes.
 The harness searches a private snapshot of notes and follows their evidence pointers.
 It reads only parser-produced cited turns, not a searchable raw-session corpus.
 A pointer can select disjoint turns: `[Evidence](trailmix://session/pi/SESSION_ID?turns=2,7,11-13)`.
-The same format applies to Codex. Turn numbers identify completed logical turns, not JSONL lines.
+The same format applies to Codex and Claude Code. Turn numbers identify completed logical turns, not JSONL lines.
 New lesson publication requires these pointers for structured session citations.
 Previously saved proposals can retain recognized prose citations.
 Publication validates session identity and turn existence. It does not establish that evidence supports a claim.

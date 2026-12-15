@@ -150,6 +150,7 @@ func ConfiguredSources(settings config.Sources) []Source {
 		{Name: "pi-root", Harness: "pi", Root: settings.Pi},
 		{Name: "codex-root", Harness: "codex", Root: settings.Codex},
 		{Name: "codex-archive-root", Harness: "codex", Root: settings.CodexArchive},
+		{Name: "claude-root", Harness: "claude", Root: settings.Claude},
 	} {
 		if s.Root != "" {
 			sources = append(sources, s)

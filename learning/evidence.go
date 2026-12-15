@@ -22,8 +22,8 @@ type sessionCitation struct {
 	Turns     []int
 }
 
-var sessionName = regexp.MustCompile(`^(pi|codex)/[A-Za-z0-9][A-Za-z0-9._-]*$`)
-var legacySession = regexp.MustCompile(`(?:pi|codex)/[A-Za-z0-9][A-Za-z0-9._-]*`)
+var sessionName = regexp.MustCompile(`^(pi|codex|claude)/[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var legacySession = regexp.MustCompile(`(?:pi|codex|claude)/[A-Za-z0-9][A-Za-z0-9._-]*`)
 var legacyTurns = regexp.MustCompile(`(?i)\bturns?\s+([0-9]+(?:\s*[-–]\s*[0-9]+)?(?:\s*,\s*[0-9]+(?:\s*[-–]\s*[0-9]+)?)*)`)
 
 func parseCitation(raw string) (sessionCitation, error) {
