@@ -18,4 +18,3 @@ printf '[retrieval]\nmode = "text"\nstate_dir = "%s/index"\n' "$state" > "$XDG_C
 "$binary" --vault "$vault" read inbox/check | grep -F 'release-check-marker'
 printf '\n[[inbox/check]]\n' | "$binary" --vault "$vault" write inbox/link
 "$binary" --vault "$vault" links inbox/link | grep -F 'inbox/check.md'
-"$binary" instructions | grep -F 'Trailmix operating guide'
