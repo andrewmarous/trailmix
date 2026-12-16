@@ -190,7 +190,7 @@ func (r *Registry) Scan(sources []Source) error {
 		r.Sources = sources
 	}
 	for _, source := range r.Sources {
-		if source.Harness != "pi" && source.Harness != "codex" && source.Harness != "claude" {
+		if source.Harness != "pi" && source.Harness != "codex" && source.Harness != "claude" && source.Harness != "opencode" {
 			return fmt.Errorf("unsupported harness %q", source.Harness)
 		}
 		if !filepath.IsAbs(source.Root) {
@@ -206,42 +206,12 @@ func (r *Registry) Scan(sources []Source) error {
 		source := &r.Sources[i]
 		source.Errors = nil
 		source.Status = "ok"
-		info, err := os.Lstat(source.Root)
-		if err != nil {
-			source.Status = "unavailable"
-			source.Errors = append(source.Errors, err.Error())
-			continue
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			source.Status = "unavailable"
-			source.Errors = append(source.Errors, "source root must be a directory, not a symlink")
-			continue
-		}
-		err = filepath.WalkDir(source.Root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				source.Errors = append(source.Errors, fmt.Sprintf("%s: %v", path, walkErr))
-				return nil
-			}
-			if d.Type()&os.ModeSymlink != 0 {
-				source.Errors = append(source.Errors, "skipped symlink: "+path)
-				return nil
-			}
-
-			// Subagent transcripts reuse the parent session ID; v1 reviews only main sessions.
-			if d.IsDir() && source.Harness == "claude" && d.Name() == "subagents" {
-				return filepath.SkipDir
-			}
-			// sometimes Codex will compress its transcripts
-			compressedCodex := source.Harness == "codex" && strings.HasSuffix(path, ".jsonl.zst")
-			if d.IsDir() || (filepath.Ext(path) != ".jsonl" && !compressedCodex) {
-				return nil
-			}
-			t, e := parse(path, source.Harness)
+		record := func(path string, t transcript, e error) {
 			if t.ID == "" {
 				if e != nil {
 					source.Errors = append(source.Errors, fmt.Sprintf("%s: %v", path, e))
 				}
-				return nil
+				return
 			}
 			id := source.Harness + "/" + t.ID
 			s := r.session(id)
@@ -257,7 +227,7 @@ func (r *Registry) Scan(sources []Source) error {
 				s.Error = e.Error()
 				problems[id] = s.Error
 				source.Errors = append(source.Errors, fmt.Sprintf("%s: %v", path, e))
-				return nil
+				return
 			}
 			fingerprint := digest(t.Turns)
 			if previous, ok := found[id]; ok {
@@ -266,7 +236,7 @@ func (r *Registry) Scan(sources []Source) error {
 					problems[id] = s.Error
 					source.Errors = append(source.Errors, id+": "+s.Error)
 				}
-				return nil
+				return
 			}
 			found[id] = fingerprint
 			s.Path = path
@@ -275,8 +245,56 @@ func (r *Registry) Scan(sources []Source) error {
 			if err := r.refresh(s, t); err != nil {
 				s.Error = err.Error()
 			}
-			return nil
-		})
+		}
+		info, err := os.Lstat(source.Root)
+		if err != nil {
+			source.Status = "unavailable"
+			source.Errors = append(source.Errors, err.Error())
+			continue
+		}
+		if source.Harness == "opencode" {
+			// The root is OpenCode's SQLite store; sessions share one file.
+			if !info.Mode().IsRegular() {
+				source.Status = "unavailable"
+				source.Errors = append(source.Errors, "OpenCode database must be a regular file, not a symlink")
+				continue
+			}
+			ts, e := readOpenCode(source.Root, "")
+			if e != nil {
+				source.Errors = append(source.Errors, fmt.Sprintf("%s: %v", source.Root, e))
+			}
+			for _, t := range ts {
+				record(source.Root, t, nil)
+			}
+		} else if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			source.Status = "unavailable"
+			source.Errors = append(source.Errors, "source root must be a directory, not a symlink")
+			continue
+		} else {
+			err = filepath.WalkDir(source.Root, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					source.Errors = append(source.Errors, fmt.Sprintf("%s: %v", path, walkErr))
+					return nil
+				}
+				if d.Type()&os.ModeSymlink != 0 {
+					source.Errors = append(source.Errors, "skipped symlink: "+path)
+					return nil
+				}
+
+				// Subagent transcripts reuse the parent session ID; v1 reviews only main sessions.
+				if d.IsDir() && source.Harness == "claude" && d.Name() == "subagents" {
+					return filepath.SkipDir
+				}
+				// sometimes Codex will compress its transcripts
+				compressedCodex := source.Harness == "codex" && strings.HasSuffix(path, ".jsonl.zst")
+				if d.IsDir() || (filepath.Ext(path) != ".jsonl" && !compressedCodex) {
+					return nil
+				}
+				t, e := parse(path, source.Harness)
+				record(path, t, e)
+				return nil
+			})
+		}
 		if err != nil {
 			source.Errors = append(source.Errors, err.Error())
 		}
@@ -337,7 +355,7 @@ func (r *Registry) Begin(sessionIDs ...string) (*Run, error) {
 		if s.Error != "" || s.PendingTurns == 0 {
 			continue
 		}
-		t, err := parse(s.Path, s.Harness)
+		t, err := loadSession(s)
 		if err != nil {
 			return nil, err
 		}
@@ -375,7 +393,7 @@ func (r *Registry) loadRange(item Range) (*Session, transcript, error) {
 	if s == nil {
 		return nil, transcript{}, fmt.Errorf("missing session %s", item.SessionID)
 	}
-	t, err := parse(s.Path, s.Harness)
+	t, err := loadSession(*s)
 	if err != nil {
 		return nil, t, err
 	}
@@ -447,7 +465,7 @@ func (r *Registry) Close(id, outcome string, abort bool) (*Run, error) {
 		}
 		for _, item := range run.Ranges {
 			s := r.session(item.SessionID)
-			t, e := parse(s.Path, s.Harness)
+			t, e := loadSession(*s)
 			if e != nil {
 				return nil, e
 			}

@@ -13,7 +13,7 @@ func (r *Registry) captureWork(before time.Time) ([]Range, error) {
 		if s.Error != "" || s.PendingTurns == 0 {
 			continue
 		}
-		t, err := parse(s.Path, s.Harness)
+		t, err := loadSession(s)
 		if err != nil {
 			return nil, err
 		}

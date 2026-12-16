@@ -37,6 +37,7 @@ pi = "~/.pi/agent/sessions"
 codex = "~/.codex/sessions"
 codex_archive = "~/.codex/archived_sessions"
 claude = "~/.claude/projects"
+opencode = "~/.local/share/opencode/opencode.db"
 
 [learning.schedule]
 interval = "1h"

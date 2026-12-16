@@ -38,6 +38,7 @@ type Sources struct {
 	Codex        string `toml:"codex"`
 	CodexArchive string `toml:"codex_archive"`
 	Claude       string `toml:"claude"`
+	OpenCode     string `toml:"opencode"`
 }
 type Learning struct {
 	Sources       Sources  `toml:"sources"`
@@ -79,6 +80,7 @@ func Defaults(home string) Config {
 		Codex:        filepath.Join(home, ".codex", "sessions"),
 		CodexArchive: filepath.Join(home, ".codex", "archived_sessions"),
 		Claude:       filepath.Join(home, ".claude", "projects"),
+		OpenCode:     filepath.Join(home, ".local", "share", "opencode", "opencode.db"),
 	}
 	return c
 }
@@ -120,7 +122,7 @@ func Load(path, home string) (Config, error) {
 			return c, fmt.Errorf("retrieval.runtime must be an absolute path or command name")
 		}
 	}
-	for _, root := range []*string{&c.Learning.Sources.Pi, &c.Learning.Sources.Codex, &c.Learning.Sources.CodexArchive, &c.Learning.Sources.Claude} {
+	for _, root := range []*string{&c.Learning.Sources.Pi, &c.Learning.Sources.Codex, &c.Learning.Sources.CodexArchive, &c.Learning.Sources.Claude, &c.Learning.Sources.OpenCode} {
 		if *root != "" {
 			*root = Expand(*root, home)
 			if !filepath.IsAbs(*root) {
@@ -215,6 +217,7 @@ max_input_bytes = 2097152
 # codex = "~/.codex/sessions"
 # codex_archive = "~/.codex/archived_sessions"
 # claude = "~/.claude/projects"
+# opencode = "~/.local/share/opencode/opencode.db"
 
 [learning.schedule]
 interval = "1h"

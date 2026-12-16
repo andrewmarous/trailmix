@@ -151,6 +151,7 @@ func ConfiguredSources(settings config.Sources) []Source {
 		{Name: "codex-root", Harness: "codex", Root: settings.Codex},
 		{Name: "codex-archive-root", Harness: "codex", Root: settings.CodexArchive},
 		{Name: "claude-root", Harness: "claude", Root: settings.Claude},
+		{Name: "opencode-db", Harness: "opencode", Root: settings.OpenCode},
 	} {
 		if s.Root != "" {
 			sources = append(sources, s)

@@ -22,8 +22,8 @@ type sessionCitation struct {
 	Turns     []int
 }
 
-var sessionName = regexp.MustCompile(`^(pi|codex|claude)/[A-Za-z0-9][A-Za-z0-9._-]*$`)
-var legacySession = regexp.MustCompile(`(?:pi|codex|claude)/[A-Za-z0-9][A-Za-z0-9._-]*`)
+var sessionName = regexp.MustCompile(`^(pi|codex|claude|opencode)/[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var legacySession = regexp.MustCompile(`(?:pi|codex|claude|opencode)/[A-Za-z0-9][A-Za-z0-9._-]*`)
 var legacyTurns = regexp.MustCompile(`(?i)\bturns?\s+([0-9]+(?:\s*[-–]\s*[0-9]+)?(?:\s*,\s*[0-9]+(?:\s*[-–]\s*[0-9]+)?)*)`)
 
 func parseCitation(raw string) (sessionCitation, error) {
@@ -179,7 +179,7 @@ func evidenceReader(r *Registry) func(sessionCitation) ([]Turn, error) {
 			if !info.Mode().IsRegular() {
 				return nil, fmt.Errorf("evidence session is not a regular file: %s", c.SessionID)
 			}
-			t, err = parse(s.Path, s.Harness)
+			t, err = loadSession(*s)
 			if err != nil {
 				return nil, fmt.Errorf("evidence session %s: %w", c.SessionID, err)
 			}

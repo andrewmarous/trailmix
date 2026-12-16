@@ -116,6 +116,19 @@ func parse(path, harness string) (transcript, error) {
 	}
 }
 
+// loadSession reads one registered session. OpenCode sessions share a
+// database, so its locator is the database path plus the native ID.
+func loadSession(s Session) (transcript, error) {
+	if s.Harness != "opencode" {
+		return parse(s.Path, s.Harness)
+	}
+	ts, err := readOpenCode(s.Path, s.NativeID)
+	if err != nil {
+		return transcript{}, err
+	}
+	return ts[0], nil
+}
+
 func evidence(role string, content json.RawMessage) Event {
 	// Pi content blocks can include private model reasoning. Keep only text,
 	// user text, and tool invocations. Images/binary content are not copied.

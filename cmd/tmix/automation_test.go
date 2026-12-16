@@ -46,7 +46,7 @@ func TestSharedConfigAndLearningCLI(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(c.Learning.StateDir, "registry.json")); err != nil {
 		t.Fatal("configured state not initialized:", err)
 	}
-	if _, err := invoke("learning", "sessions", "--pi-root", "", "--codex-root", "", "--codex-archive-root", "", "--claude-root", "", "scan"); err != nil {
+	if _, err := invoke("learning", "sessions", "--pi-root", "", "--codex-root", "", "--codex-archive-root", "", "--claude-root", "", "--opencode-db", "", "scan"); err != nil {
 		t.Fatal(err)
 	}
 	out, err := invoke("learning", "run")

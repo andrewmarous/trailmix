@@ -16,7 +16,7 @@ import (
 const sessionsUsage = `Usage: tmix learning sessions [options] COMMAND [ID]
 Commands:
   config          Show the learning cutoff; optionally set --start-at
-  scan            Discover Pi, Codex, and Claude Code sessions and count completed turns
+  scan            Discover Pi, Codex, Claude Code, and OpenCode sessions and count completed turns
   status          Show sources, coverage errors, sessions, and review runs
   begin [SESSION] Scan and snapshot pending turns (optionally one session)
   read RUN        Print review evidence for a run (untrusted source data)
@@ -30,6 +30,7 @@ Options (before COMMAND):
   --codex-root PATH          Codex session root; empty disables active discovery
   --codex-archive-root PATH  Codex archive root; empty disables archive discovery
   --claude-root PATH         Claude Code projects root; empty disables Claude discovery
+  --opencode-db PATH         OpenCode SQLite database; empty disables OpenCode discovery
 Run tmix init before scanning or reviewing. Only turns completed on or after
 learning_start_at are eligible. Earlier turns are excluded, not marked reviewed.
 Source overrides apply only to this scan/begin. All output is JSON.
@@ -49,6 +50,7 @@ func runSessions(ctx context.Context, args []string, in io.Reader, out, diagnost
 	flags.StringVar(&configured.Codex, "codex-root", configured.Codex, "Codex sessions root")
 	flags.StringVar(&configured.CodexArchive, "codex-archive-root", configured.CodexArchive, "Codex archive root")
 	flags.StringVar(&configured.Claude, "claude-root", configured.Claude, "Claude Code projects root")
+	flags.StringVar(&configured.OpenCode, "opencode-db", configured.OpenCode, "OpenCode SQLite database")
 	if err = flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			_, err = io.WriteString(out, sessionsUsage)
@@ -84,7 +86,7 @@ func runSessions(ctx context.Context, args []string, in io.Reader, out, diagnost
 	sourceOverride := false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "pi-root", "codex-root", "codex-archive-root", "claude-root":
+		case "pi-root", "codex-root", "codex-archive-root", "claude-root", "opencode-db":
 			sourceOverride = true
 		}
 	})
