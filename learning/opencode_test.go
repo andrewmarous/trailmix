@@ -12,7 +12,7 @@ import (
 
 // openCodeDB builds a fixture with the observed OpenCode v2 tables, reduced to
 // the columns Trailmix reads.
-func openCodeDB(t *testing.T) (string, func(session, id, kind string, data any, parts ...any)) {
+func openCodeDB(t *testing.T) (string, func(session, id, kind string, data any, parts ...any), func(string, ...any)) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "opencode.db")
 	db, err := sql.Open("sqlite3", path)
@@ -23,11 +23,12 @@ func openCodeDB(t *testing.T) (string, func(session, id, kind string, data any, 
 	for _, stmt := range []string{
 		`PRAGMA journal_mode=WAL`,
 		`CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL)`,
-		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, parent_id TEXT, directory TEXT NOT NULL)`,
-		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL)`,
+		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, parent_id TEXT, directory TEXT NOT NULL,
+			fork_session_id TEXT, time_created INTEGER NOT NULL DEFAULT 0, revert TEXT)`,
+		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL)`,
 		`CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL)`,
 		`INSERT INTO project VALUES ('p1', '/work/oz'), ('p2', '/work/tmix')`,
-		`INSERT INTO session_v2 VALUES ('ses_a', 'p1', NULL, '/work/oz'), ('ses_b', 'p2', NULL, '/work/tmix'), ('ses_child', 'p1', 'ses_a', '/work/oz')`,
+		`INSERT INTO session_v2 (id, project_id, parent_id, directory) VALUES ('ses_a', 'p1', NULL, '/work/oz'), ('ses_b', 'p2', NULL, '/work/tmix'), ('ses_child', 'p1', 'ses_a', '/work/oz')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
@@ -38,7 +39,9 @@ func openCodeDB(t *testing.T) (string, func(session, id, kind string, data any, 
 		t.Helper()
 		seq[session]++
 		b, _ := json.Marshal(data)
-		if _, err := db.Exec(`INSERT INTO session_message VALUES (?, ?, ?, ?, ?)`, id, session, kind, seq[session], string(b)); err != nil {
+		var created struct{ Time struct{ Created int64 } }
+		_ = json.Unmarshal(b, &created)
+		if _, err := db.Exec(`INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)`, id, session, kind, seq[session], created.Time.Created, string(b)); err != nil {
 			t.Fatal(err)
 		}
 		for i, p := range parts {
@@ -50,11 +53,18 @@ func openCodeDB(t *testing.T) (string, func(session, id, kind string, data any, 
 			}
 		}
 	}
-	return path, add
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(stmt, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path, add, exec
 }
 
-func ocUser(text string) map[string]any {
-	return map[string]any{"text": text, "time": map[string]any{"created": 1}}
+func ocUser(text string) map[string]any { return ocUserAt(text, 1) }
+func ocUserAt(text string, ms int64) map[string]any {
+	return map[string]any{"text": text, "time": map[string]any{"created": ms}}
 }
 func ocIdle(outcome string, ms int64) map[string]any {
 	return map[string]any{"outcome": outcome, "time": map[string]any{"created": ms}}
@@ -72,7 +82,7 @@ func ocTool(id, status string) map[string]any {
 }
 
 func TestOpenCodeDiscovery(t *testing.T) {
-	path, add := openCodeDB(t)
+	path, add, _ := openCodeDB(t)
 	// Turn 1: tool calls, private reasoning, and a request sent mid-turn.
 	add("ses_a", "m01", "user", ocUser("first request"))
 	add("ses_a", "m02", "assistant", map[string]any{},
@@ -166,5 +176,63 @@ func TestOpenCodeUnsupportedDatabase(t *testing.T) {
 	}
 	if r.Sources[0].Status != "partial" || len(r.Sessions) != 0 || !strings.Contains(fmt.Sprint(r.Sources[0].Errors), "unsupported OpenCode database") {
 		t.Fatalf("schema mismatch not reported: %+v", r.Sources[0])
+	}
+}
+
+// Observed in OpenCode 2.4.3: a fork copies the parent's messages with their
+// original times; staging a revert sets session_v2.revert and keeps the rows.
+func TestOpenCodeForkAndRevert(t *testing.T) {
+	path, add, exec := openCodeDB(t)
+	exec(`INSERT INTO session_v2 (id, project_id, directory, fork_session_id, time_created) VALUES ('ses_fork', 'p1', '/work/oz', 'ses_a', 300)`)
+	for _, session := range []string{"ses_a", "ses_fork"} {
+		suffix := ""
+		if session == "ses_fork" {
+			suffix = "_copy"
+		}
+		add(session, "u1"+suffix, "user", ocUserAt("one", 100))
+		add(session, "i1"+suffix, "idle", ocIdle("succeeded", 110))
+		add(session, "u2"+suffix, "user", ocUserAt("two", 200))
+		add(session, "i2"+suffix, "idle", ocIdle("succeeded", 210))
+	}
+	add("ses_fork", "notice", "synthetic", map[string]any{"text": "<fork-notice>", "time": map[string]any{"created": 301}})
+	add("ses_fork", "f1", "user", ocUserAt("fork three", 302))
+	add("ses_fork", "fi1", "idle", ocIdle("succeeded", 310))
+
+	r := Registry{Version: 2, LearningStartAt: "1969-01-01T00:00:00Z"}
+	sources := []Source{{Name: "opencode-db", Harness: "opencode", Root: path}}
+	turns := func() map[string][]string {
+		t.Helper()
+		if err := r.Scan(sources); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][]string{}
+		for _, s := range r.Sessions {
+			tr, err := loadSession(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[s.ID] = []string{}
+			for _, turn := range tr.Turns {
+				got[s.ID] = append(got[s.ID], turn.ID)
+			}
+		}
+		return got
+	}
+	want := map[string][]string{"opencode/ses_a": {"u1", "u2"}, "opencode/ses_b": {}, "opencode/ses_fork": {"f1"}}
+	if got := turns(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("fork duplicated parent turns: %v", got)
+	}
+
+	// Staged revert to turn 2: undone turns leave the transcript.
+	exec(`UPDATE session_v2 SET revert = '{"messageID":"u2","files":[]}' WHERE id = 'ses_a'`)
+	want["opencode/ses_a"] = []string{"u1"}
+	if got := turns(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("staged revert kept undone turns: %v", got)
+	}
+	// Clearing the revert restores them.
+	exec(`UPDATE session_v2 SET revert = NULL WHERE id = 'ses_a'`)
+	want["opencode/ses_a"] = []string{"u1", "u2"}
+	if got := turns(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("cleared revert lost turns: %v", got)
 	}
 }

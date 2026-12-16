@@ -78,6 +78,9 @@ Claude Code deletes transcripts after its `cleanupPeriodDays` setting (default 3
 OpenCode turns start at a user message and complete at an `idle` record with outcome `succeeded`.
 Failed and interrupted turns are excluded. A message sent while a turn runs joins that turn.
 Synthetic input, such as subagent results, starts no turn. OpenCode child (subagent) sessions are not discovered.
+An OpenCode fork copies its parent's messages; the fork's turns start after the copied history.
+A staged OpenCode revert (undo) hides turns from the revert point until it is cleared. A new prompt deletes them.
+If a revert removes reviewed turns, the session needs an explicit reset, like a rewritten Pi or Claude Code branch.
 Aborted and unfinished turns do not count as completed turns.
 Pi and Claude Code use the latest recorded branch's raw history, including pre-compaction evidence, rather than concatenating sibling branches.
 System prompts, reasoning blocks and parts, binary images and attachments, and duplicate Codex event mirrors are excluded from review packets.

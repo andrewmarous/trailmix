@@ -35,20 +35,29 @@ func readOpenCode(path, id string) ([]transcript, error) {
 	defer tx.Rollback()
 
 	// Child sessions are subagent work prompted by an agent, not a person.
-	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.directory FROM session_v2 s
+	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.directory, s.fork_session_id IS NOT NULL, s.time_created,
+		json_extract(s.revert, '$.messageID') FROM session_v2 s
 		JOIN project p ON p.id = s.project_id
 		WHERE s.parent_id IS NULL AND (? = '' OR s.id = ?) ORDER BY s.id`, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("unsupported OpenCode database: %w", err)
 	}
 	var ts []transcript
+	var hs []openCodeHistory
 	for rows.Next() {
 		var t transcript
-		if err = rows.Scan(&t.ID, &t.CWD); err != nil {
+		var h openCodeHistory
+		var fork bool
+		var created int64
+		if err = rows.Scan(&t.ID, &t.CWD, &fork, &created, &h.revert); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		if fork {
+			h.after = created
+		}
 		ts = append(ts, t)
+		hs = append(hs, h)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
@@ -58,11 +67,20 @@ func readOpenCode(path, id string) ([]transcript, error) {
 		return nil, fmt.Errorf("OpenCode session %s not found", id)
 	}
 	for i := range ts {
-		if ts[i].Turns, err = openCodeTurns(ctx, tx, ts[i].ID); err != nil {
+		if ts[i].Turns, err = openCodeTurns(ctx, tx, ts[i].ID, hs[i]); err != nil {
 			return nil, fmt.Errorf("OpenCode session %s: %w", ts[i].ID, err)
 		}
 	}
 	return ts, nil
+}
+
+// openCodeHistory limits a session to its own, current messages. A fork
+// copies its parent's messages with their original times, so a fork keeps only
+// messages created after the fork. A staged revert (undo) hides messages from
+// the revert point until the user clears it; a later prompt deletes them.
+type openCodeHistory struct {
+	after  int64
+	revert sql.NullString
 }
 
 type openCodeTool struct {
@@ -78,7 +96,14 @@ type openCodeTool struct {
 // record. Only idle outcome "succeeded" completes a turn; failed, interrupted,
 // and still-running turns are excluded. Requests sent while a turn runs join
 // that turn. Synthetic input (for example subagent results) starts no turn.
-func openCodeTurns(ctx context.Context, tx *sql.Tx, session string) ([]Turn, error) {
+func openCodeTurns(ctx context.Context, tx *sql.Tx, session string, h openCodeHistory) ([]Turn, error) {
+	end := int64(1<<63 - 1)
+	if h.revert.Valid {
+		if err := tx.QueryRowContext(ctx, `SELECT seq FROM session_message WHERE session_id = ? AND id = ?`,
+			session, h.revert.String).Scan(&end); err != nil {
+			return nil, fmt.Errorf("revert point %s: %w", h.revert.String, err)
+		}
+	}
 	parts := map[string][]Event{}
 	rows, err := tx.QueryContext(ctx, `SELECT message_id, type,
 		json_extract(data, '$.text'), json_object(
@@ -124,7 +149,7 @@ func openCodeTurns(ctx context.Context, tx *sql.Tx, session string) ([]Turn, err
 
 	rows, err = tx.QueryContext(ctx, `SELECT id, type, json_extract(data, '$.text'),
 		json_extract(data, '$.outcome'), json_extract(data, '$.time.created')
-		FROM session_message WHERE session_id = ? ORDER BY seq`, session)
+		FROM session_message WHERE session_id = ? AND time_created >= ? AND seq < ? ORDER BY seq`, session, h.after, end)
 	if err != nil {
 		return nil, err
 	}
