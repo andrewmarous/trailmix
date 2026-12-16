@@ -35,10 +35,13 @@ func readOpenCode(path, id string) ([]transcript, error) {
 	defer tx.Rollback()
 
 	// Child sessions are subagent work prompted by an agent, not a person.
+	// Trailmix's own OpenCode worker runs in tmix-* temporary directories.
 	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.directory, s.fork_session_id IS NOT NULL, s.time_created,
 		json_extract(s.revert, '$.messageID') FROM session_v2 s
 		JOIN project p ON p.id = s.project_id
-		WHERE s.parent_id IS NULL AND (? = '' OR s.id = ?) ORDER BY s.id`, id, id)
+		WHERE s.parent_id IS NULL AND (? = '' OR s.id = ?)
+		AND s.directory NOT LIKE '%/tmix-learning-%' AND s.directory NOT LIKE '%/tmix-consolidation-%'
+		ORDER BY s.id`, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("unsupported OpenCode database: %w", err)
 	}

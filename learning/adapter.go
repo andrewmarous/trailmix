@@ -123,6 +123,9 @@ func Doctor(ctx context.Context, c config.Config) error {
 		required = []string{"--ephemeral", "--output-schema", "--output-last-message", "--sandbox", "--skip-git-repo-check", "--disable"}
 	case "claude":
 		required = []string{"--print", "--safe-mode", "--restricted", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--tools", "--permission-mode", "--permission-prompts", "--output-format", "--json-schema", "--system-prompt"}
+	case "opencode":
+		args = []string{"run", "--help"}
+		required = []string{"--standalone", "--agent", "--format", "--title", "--model"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -209,6 +212,14 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		}
 		args = []string{"--print", "--safe-mode", "--restricted", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools, "--permission-mode", "dontAsk", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--json-schema", schemaText, "--system-prompt", instructions}
 	}
+	if c.Learning.Harness == "opencode" {
+		args = append([]string(nil), openCodeArgs...)
+		if readDir != "" {
+			if err = rejectSymlinks(readDir); err != nil {
+				return Result{}, err
+			}
+		}
+	}
 	guardStatus := filepath.Join(work, "guard-status")
 	if readDir != "" {
 		if c.Learning.Harness == "pi" {
@@ -261,12 +272,33 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 	if c.Learning.Harness == "claude" {
 		cmd.Stdout = stream
 	}
+	openCode := &openCodeStream{cancel: stop}
+	if c.Learning.Harness == "opencode" {
+		configDir := filepath.Join(work, "opencode-config")
+		if err = os.Mkdir(configDir, 0700); err != nil {
+			return Result{}, err
+		}
+		cmd.Env = openCodeEnv(configDir, instructions, readDir != "")
+		cmd.Stdout = openCode
+		defer func() {
+			if openCode.session != "" {
+				deleteOpenCodeSession(exe, cmd.Env, cmd.Dir, openCode.session)
+			}
+		}()
+	}
 	cmd.Stderr = &stderr
 	prepareProcess(cmd)
 	err = cmd.Run()
 	_, _ = stream.Write([]byte{'\n'})
 	if stream.exhausted {
 		return Result{}, fmt.Errorf("Claude Code exceeded its harness activity/output budget")
+	}
+	_, _ = openCode.Write([]byte{'\n'})
+	if openCode.exhausted {
+		return Result{}, fmt.Errorf("OpenCode exceeded its harness activity/output budget")
+	}
+	if openCode.err != "" {
+		return Result{}, fmt.Errorf("OpenCode learning invocation failed (%s)", openCode.err)
 	}
 	if err != nil {
 		if readDir != "" && c.Learning.Harness == "pi" {
@@ -316,6 +348,9 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 			return Result{}, fmt.Errorf("Claude Code did not produce a successful result (%s)", final.Subtype)
 		}
 		b = final.Output
+	}
+	if c.Learning.Harness == "opencode" {
+		b = openCode.text
 	}
 	r, err := decodeResult(b)
 	if err == nil && readDir == "" && r.RequestEvidence != nil {

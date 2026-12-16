@@ -155,7 +155,7 @@ User settings live in `~/.config/trailmix/config.toml`, or under `XDG_CONFIG_HOM
 Global `--config PATH` selects another file. `tmix config path` prints its location.
 `tmix init` creates a commented template when missing; `tmix config init` creates only the template.
 Initialization preserves existing settings and installs no scheduled job.
-Set `vault.path` and explicitly select `learning.harness` (`pi`, `codex`, or `claude`) and `learning.publication` (`proposals` or `automatic`).
+Set `vault.path` and explicitly select `learning.harness` (`pi`, `codex`, `claude`, or `opencode`) and `learning.publication` (`proposals` or `automatic`).
 Optional executable and model settings select the harness binary and model; empty values use harness defaults.
 Authenticate through the harness. Keep credentials out of TOML.
 Optional `learning.state_dir` selects the registry.
@@ -176,6 +176,10 @@ Codex retains model/provider settings but disables MCP, app, browser, and comput
 Claude Code runs in print mode with `--safe-mode`, `--restricted`, no MCP servers, no slash commands, and no saved session.
 Safe mode skips CLAUDE.md files, skills, plugins, and hooks. Restricted mode ignores user, project, and local settings. Managed (policy) settings and managed plugin hooks still apply.
 Claude Code uses its own login. An `ANTHROPIC_API_KEY` in the worker environment switches billing to that key.
+OpenCode runs `opencode run --standalone` as a private server. An empty config directory drops user plugins, MCP servers, agents, and instructions.
+Project config and Claude Code files are disabled. An inline agent denies every tool for reviews and navigation.
+OpenCode uses its own stored logins, so the worker's session is written to the OpenCode database. Trailmix deletes it afterwards, and discovery skips sessions in Trailmix temporary directories.
+Set `learning.model` as `provider/model`. Subscription providers can bill third-party use differently from their own CLI.
 Consolidation uses the restricted read access described below.
 Treat the harness executable and its credential configuration as trusted software.
 Compatibility checks alone do not establish authentication. Scheduled jobs need credentials available outside the interactive shell.
@@ -287,6 +291,7 @@ Codex uses a named filesystem permission profile with no network access for shel
 Codex consolidation requires support for strict configuration and named permission profiles.
 Claude Code consolidation exposes only Read, Grep, and Glob. Restricted mode confines them to the bundle, and `dontAsk` permissions deny other paths without prompting.
 It stops after 48 assistant events.
+OpenCode consolidation allows only read, grep, and glob, and denies reads outside the bundle (`external_directory`). It refuses a bundle that contains symlinks, because OpenCode follows them. It stops after 48 model steps.
 All harnesses retain the existing input, output, and timeout limits.
 Consolidation can make one generation request, one extra generation after an evidence request, and two repair requests. These requests share one timeout per execution.
 Attempts survive interruption. Restarted execution receives a new timeout but cannot reset its attempt count.

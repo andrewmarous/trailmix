@@ -3,6 +3,7 @@ package learning
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,19 +51,24 @@ func workerFixture(t *testing.T, harness, policy string) (config.Config, string)
 	c.Learning.Executable = filepath.Join(home, harness)
 	script := `#!/bin/sh
 if [ "$1" = "--help" ] || [ "$2" = "--help" ]; then
- echo '--print --no-tools --no-session --no-extensions --no-context-files --no-mcp --no-skills --no-prompt-templates --no-themes --no-approve --ephemeral --output-schema --output-last-message --sandbox --skip-git-repo-check --disable --safe-mode --restricted --no-session-persistence --strict-mcp-config --disable-slash-commands --tools --permission-mode --permission-prompts --output-format --json-schema --system-prompt'
+ echo '--print --no-tools --no-session --no-extensions --no-context-files --no-mcp --no-skills --no-prompt-templates --no-themes --no-approve --ephemeral --output-schema --output-last-message --sandbox --skip-git-repo-check --disable --safe-mode --restricted --no-session-persistence --strict-mcp-config --disable-slash-commands --tools --permission-mode --permission-prompts --output-format --json-schema --system-prompt --standalone --agent --format --title --model'
  exit 0
 fi
+if [ "$1" = "session" ]; then printf '%s\n' "$3" >> '` + filepath.Join(home, "deleted") + `'; exit 0; fi
+env | grep '^OPENCODE_' > '` + filepath.Join(home, "env") + `'
 printf '%s\n' "$@" > '` + filepath.Join(home, "args") + `'
 output=''
 claude=''
+opencode=''
 while [ "$#" -gt 0 ]; do
  if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
  if [ "$1" = "--json-schema" ]; then claude=1; fi
+ if [ "$1" = "--standalone" ]; then opencode=1; fi
  shift
 done
 emit() {
  if [ -n "$output" ]; then cp "$1" "$output"
+ elif [ -n "$opencode" ]; then printf '{"type":"step_start","sessionID":"ses_worker"}\n{"type":"text","sessionID":"ses_worker","part":{"text":"%s"}}\n' "$(sed 's/\\/\\\\/g; s/"/\\"/g' "$1")"
  elif [ -n "$claude" ]; then printf '{"type":"system","subtype":"init"}\n{"type":"result","subtype":"success","is_error":false,"structured_output":%s}\n' "$(cat "$1")"
  else cat "$1"; fi
 }
@@ -141,7 +147,7 @@ func TestWorkerDrainsAllSessionsInBatches(t *testing.T) {
 }
 
 func TestAdaptersAndBoundedWorker(t *testing.T) {
-	for _, h := range []string{"pi", "codex", "claude"} {
+	for _, h := range []string{"pi", "codex", "claude", "opencode"} {
 		t.Run(h, func(t *testing.T) {
 			c, _ := workerFixture(t, h, "automatic")
 			if err := Doctor(context.Background(), c); err != nil {
@@ -167,6 +173,18 @@ func TestAdaptersAndBoundedWorker(t *testing.T) {
 			for _, want := range []string{"--safe-mode\n", "--restricted\n", "--no-session-persistence\n", "--strict-mcp-config\n", "--tools\n\n", "dontAsk\n"} {
 				if h == "claude" && !strings.Contains(string(args), want) {
 					t.Fatalf("unsafe Claude Code arguments, missing %q: %s", want, args)
+				}
+			}
+			if h == "opencode" {
+				env, _ := os.ReadFile(filepath.Join(filepath.Dir(c.Learning.Executable), "env"))
+				deleted, _ := os.ReadFile(filepath.Join(filepath.Dir(c.Learning.Executable), "deleted"))
+				for _, want := range []string{"OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_CLAUDE_CODE=1", "OPENCODE_CONFIG_DIR=", `"permission":{"*":"deny"}`} {
+					if !strings.Contains(string(env), want) {
+						t.Fatalf("OpenCode worker not isolated, missing %q: %s", want, env)
+					}
+				}
+				if !strings.Contains(string(args), "--standalone\n") || !strings.HasPrefix(string(deleted), "ses_worker\n") {
+					t.Fatalf("OpenCode args %s, deleted sessions %q", args, deleted)
 				}
 			}
 		})
@@ -439,5 +457,59 @@ func TestClaudeCodeResults(t *testing.T) {
 				t.Fatalf("consolidation tools: %s", args)
 			}
 		})
+	}
+}
+
+func TestOpenCodeResults(t *testing.T) {
+	c, _ := workerFixture(t, "opencode", "automatic")
+	dir := filepath.Dir(c.Learning.Executable)
+	text := func(s string) string {
+		b, _ := json.Marshal(map[string]any{"type": "text", "sessionID": "ses_w", "part": map[string]string{"text": s}})
+		return string(b)
+	}
+	ok := text(`{"summary":"Nothing.","changes":[]}`)
+	for name, tc := range map[string]struct {
+		stdout, readDir string
+		exit            int
+		wantErr         string
+	}{
+		"success":       {stdout: text("thinking out loud") + "\n" + ok},
+		"consolidation": {stdout: ok, readDir: t.TempDir()},
+		"error event":   {stdout: `{"type":"error","sessionID":"ses_w","error":{"type":"provider.no-route"}}`, exit: 1, wantErr: "provider.no-route"},
+		"no text":       {stdout: `{"type":"step_start","sessionID":"ses_w"}`, wantErr: "invalid harness result"},
+		"budget":        {stdout: strings.Repeat(`{"type":"step_start","sessionID":"ses_w"}`+"\n", 49) + ok, wantErr: "budget"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			os.Remove(filepath.Join(dir, "deleted"))
+			script := "#!/bin/sh\nif [ \"$1\" = session ]; then echo \"$3\" >> '" + filepath.Join(dir, "deleted") + "'; exit 0; fi\n" +
+				"env | grep '^OPENCODE_CONFIG_CONTENT' > '" + filepath.Join(dir, "env") + "'\ncat >/dev/null\ncat <<'EOF'\n" + tc.stdout + "\nEOF\nexit " + fmt.Sprint(tc.exit) + "\n"
+			if err := os.WriteFile(c.Learning.Executable, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			r, err := invokeReviewIn(context.Background(), c, []byte(`{}`), "instructions", resultSchema, tc.readDir)
+			if tc.wantErr == "" && (err != nil || r.Summary != "Nothing.") {
+				t.Fatalf("%+v %v", r, err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("want %q, got %v", tc.wantErr, err)
+			}
+			// The worker session is deleted on success and failure.
+			if deleted, _ := os.ReadFile(filepath.Join(dir, "deleted")); string(deleted) != "ses_w\n" {
+				t.Fatalf("worker session not deleted: %q", deleted)
+			}
+			env, _ := os.ReadFile(filepath.Join(dir, "env"))
+			if tc.readDir != "" && !strings.Contains(string(env), `"external_directory":"deny"`) {
+				t.Fatalf("consolidation permissions: %s", env)
+			}
+		})
+	}
+
+	// A symlink in the consolidation bundle is refused before OpenCode starts.
+	bundle := t.TempDir()
+	if err := os.Symlink("/etc/hosts", filepath.Join(bundle, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invokeReviewIn(context.Background(), c, []byte(`{}`), "instructions", resultSchema, bundle); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("symlinked bundle accepted: %v", err)
 	}
 }

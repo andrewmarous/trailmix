@@ -1,12 +1,12 @@
 # Scheduled learning
 
-Trailmix can review completed Pi, Codex, and Claude Code turns through any of these harnesses.
+Trailmix can review completed Pi, Codex, Claude Code, and OpenCode turns through any of these harnesses.
 The worker produces evidence-backed Markdown changes or records that no reusable lesson is supported.
 Scheduling and automatic publication both require explicit configuration.
 
 ## Configure
 
-1. Install a current Pi, Codex, or Claude Code executable and authenticate through that harness.
+1. Install a current Pi, Codex, Claude Code, or OpenCode executable and authenticate through that harness.
 2. Run `tmix init` to initialize the vault, configuration template, and machine-local learning cutoff.
 3. Run `tmix config path` to locate the TOML file.
 4. Edit the file to select the vault, harness, and publication policy.
@@ -23,7 +23,7 @@ For example:
 path = "~/.trailmix"
 
 [learning]
-harness = "pi"                   # Or "codex" or "claude".
+harness = "pi"                   # Or "codex", "claude", or "opencode".
 executable = "/absolute/path/pi"  # Empty uses the harness name on PATH.
 model = ""                       # Empty uses the harness's configured default.
 publication = "proposals"        # Or explicitly select "automatic".

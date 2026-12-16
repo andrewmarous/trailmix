@@ -82,7 +82,11 @@ func ocTool(id, status string) map[string]any {
 }
 
 func TestOpenCodeDiscovery(t *testing.T) {
-	path, add, _ := openCodeDB(t)
+	path, add, exec := openCodeDB(t)
+	// Trailmix's own OpenCode worker sessions are not discovered.
+	exec(`INSERT INTO session_v2 (id, project_id, directory) VALUES ('ses_worker', 'p1', '/private/var/folders/x/T/tmix-learning-123')`)
+	add("ses_worker", "w1", "user", ocUser("review these turns"))
+	add("ses_worker", "w2", "idle", ocIdle("succeeded", 1796250800000))
 	// Turn 1: tool calls, private reasoning, and a request sent mid-turn.
 	add("ses_a", "m01", "user", ocUser("first request"))
 	add("ses_a", "m02", "assistant", map[string]any{},
