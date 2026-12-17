@@ -104,11 +104,12 @@ func TestIndexPersistsVectorAndBM25ResultsAndReusesEmbeddings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got string
-	err = db.QueryRow(`SELECT p.path FROM passages p JOIN embeddings e ON e.hash=p.hash AND e.model=(SELECT value FROM metadata WHERE key='model') ORDER BY vec_distance_cosine(e.vector, ?) LIMIT 1`, vectorBytes(append([]float32{1}, make([]float32, Dimensions-1)...))).Scan(&got)
-	if err != nil || got != "safety.md" {
-		t.Fatalf("vector result %q: %v", got, err)
+	var vectors int
+	err = db.QueryRow(`SELECT count(*) FROM embeddings WHERE model='model-a' AND length(vector)=?`, 4*Dimensions).Scan(&vectors)
+	if err != nil || vectors != 2 {
+		t.Fatalf("stored vectors %d: %v", vectors, err)
 	}
+	var got string
 	err = db.QueryRow(`SELECT path FROM passages_fts WHERE passages_fts MATCH 'baseline' ORDER BY bm25(passages_fts) LIMIT 1`).Scan(&got)
 	if err != nil || got != "safety.md" {
 		t.Fatalf("lexical result %q: %v", got, err)

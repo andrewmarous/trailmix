@@ -125,8 +125,8 @@ The runtime uses last-token pooling and L2 normalization. Each vector has 1,024 
 Document passages have no query instruction. Query embeddings include Qwen's retrieval instruction.
 
 SQLite stores passages, model identity, and reusable vector blobs.
-FTS5 supplies the lexical index. sqlite-vec supplies exact vector distance functions over the blobs.
-This draft does not use a `vec0` virtual table or an ANN index.
+FTS5 supplies the lexical index. Search computes exact cosine distance in Go by scanning every stored vector.
+There is no vector extension or ANN index.
 
 The cache identity includes model bytes, executable bytes, pooling, normalization, dimensions, and the passage-format version.
 Passage hashes cover contextualized text, not source offsets, so moved unchanged sections can reuse their vectors.
@@ -143,10 +143,7 @@ Unused vector-cache entries remain available for retries; automatic cache prunin
 
 ## Dependency compatibility
 
-The draft uses the upstream sqlite-vec Go WASM bundle, without CGO.
-Its WASM host ABI requires a compatible ncruces SQLite driver.
-The tested pair is sqlite-vec bindings v0.1.6 and ncruces/go-sqlite3 v0.20.3.
-A newer driver is not automatically compatible with this bundle.
+SQLite runs through ncruces/go-sqlite3 and its bundled WASM build, without CGO.
 Review dependency freshness and security before production release.
 
 ## Tested artifacts

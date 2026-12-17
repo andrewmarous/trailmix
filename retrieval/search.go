@@ -3,8 +3,10 @@ package retrieval
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -195,9 +197,7 @@ func search(ctx context.Context, v *vault.Vault, o SearchOptions, identity func(
 	}
 	var semantic []candidate
 	if o.Mode == "hybrid" {
-		semantic, err = rankedCandidates(ctx, tx, `SELECT p.id,p.path,p.line,p.start_byte,p.end_byte,p.source_hash,p.section_start,p.section_end
- FROM passages p JOIN embeddings e ON e.hash=p.hash AND e.model=?
- ORDER BY vec_distance_cosine(e.vector,?),p.path,p.start_byte,p.id LIMIT 100`, active, vectorBytes(queryVector))
+		semantic, err = semanticCandidates(ctx, tx, active, queryVector)
 		if err != nil {
 			return report, fmt.Errorf("vector search: %w", err)
 		}
@@ -289,6 +289,54 @@ func rankedCandidates(ctx context.Context, tx *sql.Tx, query string, args ...any
 		result = append(result, c)
 	}
 	return result, rows.Err()
+}
+
+// semanticCandidates ranks every embedded passage by cosine distance in Go.
+// Hybrid search is experimental, so a full scan of the vault's passages is acceptable.
+func semanticCandidates(ctx context.Context, tx *sql.Tx, model string, query []float32) ([]candidate, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.path,p.line,p.start_byte,p.end_byte,p.source_hash,p.section_start,p.section_end,e.vector
+ FROM passages p JOIN embeddings e ON e.hash=p.hash AND e.model=?`, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []candidate
+	for rows.Next() {
+		var c candidate
+		var blob []byte
+		if err = rows.Scan(&c.id, &c.Path, &c.Line, &c.Start, &c.End, &c.SourceHash, &c.SectionStart, &c.SectionEnd, &blob); err != nil {
+			return nil, err
+		}
+		if len(blob) != 4*len(query) {
+			return nil, fmt.Errorf("stored embedding has %d bytes, expected %d; run tmix index", len(blob), 4*len(query))
+		}
+		var dot, a, b float64
+		for i, q := range query {
+			x := float64(math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:])))
+			dot += x * float64(q)
+			a += x * x
+			b += float64(q) * float64(q)
+		}
+		c.score = 1 - dot/math.Sqrt(a*b)
+		result = append(result, c)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(result, func(i, j int) bool {
+		x, y := result[i], result[j]
+		if x.score != y.score {
+			return x.score < y.score
+		}
+		if x.Path != y.Path {
+			return x.Path < y.Path
+		}
+		if x.Start != y.Start {
+			return x.Start < y.Start
+		}
+		return x.id < y.id
+	})
+	return result[:min(len(result), 100)], nil
 }
 
 func fuse(rankings ...[]candidate) []candidate {

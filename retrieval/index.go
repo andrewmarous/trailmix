@@ -15,9 +15,9 @@ import (
 	"strings"
 
 	"github.com/andrewmarous/trailmix/vault"
-	_ "github.com/asg017/sqlite-vec-go-bindings/ncruces"
 	"github.com/gofrs/flock"
 	_ "github.com/ncruces/go-sqlite3/driver"
+	_ "github.com/ncruces/go-sqlite3/embed"
 )
 
 type IndexOptions struct {
