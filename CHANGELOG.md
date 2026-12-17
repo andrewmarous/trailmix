@@ -1,5 +1,10 @@
 # Changelog
 
+## Trailmix v0.3.1
+
+- Fix SQLite crashes (`wasm error: out of bounds memory access`) during indexing and learning on some Intel amd64 CPUs. Update wazero to v1.9.0, which supports the Go 1.24 `memmove` change.
+- Remove the sqlite-vec dependency. Hybrid search computes cosine distance in Go. Existing indexes keep working.
+
 ## Unreleased
 
 - Add shared TOML settings for the vault, learning worker, sources, sync remote, and named remotes.
