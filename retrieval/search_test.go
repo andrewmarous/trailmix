@@ -275,3 +275,24 @@ func TestQueryRuntimeClosesOnFailureAndCancellation(t *testing.T) {
 		t.Fatalf("cancelled query %v closed=%v", err, c.closed)
 	}
 }
+
+func TestSearchEachSharesOneRuntime(t *testing.T) {
+	v, path := fixture(t)
+	note(t, v, "a.md", "# Alpha\n\nalpha")
+	note(t, v, "b.md", "# Beta\n\nbeta")
+	start := func(context.Context) (embedder, error) { return &fakeEmbedder{}, nil }
+	if _, err := build(context.Background(), v, path, "model", start); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &fakeEmbedder{}
+	starts, identities := 0, 0
+	reports, err := searchEach(context.Background(), v, SearchOptions{Database: path, Mode: "hybrid", Limit: 10}, []string{"alpha", "beta"},
+		func() (string, error) { identities++; return "model", nil },
+		func(context.Context) (embedder, error) { starts++; return runtime, nil })
+	if err != nil || len(reports) != 2 || len(reports[0].Results) == 0 || len(reports[1].Results) == 0 {
+		t.Fatalf("%+v %v", reports, err)
+	}
+	if starts != 1 || identities != 1 || !runtime.closed {
+		t.Fatalf("starts=%d identities=%d closed=%v", starts, identities, runtime.closed)
+	}
+}

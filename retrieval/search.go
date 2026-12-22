@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,6 +42,46 @@ type candidate struct {
 // Search reads an existing index. It never builds, migrates, or repairs one.
 func Search(ctx context.Context, v *vault.Vault, o SearchOptions) (SearchReport, error) {
 	return search(ctx, v, o, func() (string, error) { return runtimeIdentity(ctx, o.Runtime) }, func(ctx context.Context) (embedder, error) { return StartLlama(ctx, o.Runtime) })
+}
+
+// SearchEach runs one search per query. The queries share one model identity
+// check and one embedding runtime, which cost far more than the searches.
+func SearchEach(ctx context.Context, v *vault.Vault, o SearchOptions, queries []string) ([]SearchReport, error) {
+	return searchEach(ctx, v, o, queries, func() (string, error) { return runtimeIdentity(ctx, o.Runtime) }, func(ctx context.Context) (embedder, error) { return StartLlama(ctx, o.Runtime) })
+}
+
+type sharedEmbedder struct{ embedder }
+
+func (sharedEmbedder) Close() {}
+
+func searchEach(ctx context.Context, v *vault.Vault, o SearchOptions, queries []string, identity func() (string, error), start func(context.Context) (embedder, error)) ([]SearchReport, error) {
+	var runtime embedder
+	defer func() {
+		if runtime != nil {
+			runtime.Close()
+		}
+	}()
+	shared := func(ctx context.Context) (embedder, error) {
+		if runtime == nil {
+			started, err := start(ctx)
+			if err != nil {
+				return nil, err
+			}
+			runtime = started
+		}
+		return sharedEmbedder{runtime}, nil
+	}
+	identity = sync.OnceValues(identity)
+	reports := make([]SearchReport, 0, len(queries))
+	for _, query := range queries {
+		o.Query = query
+		report, err := search(ctx, v, o, identity, shared)
+		if err != nil {
+			return nil, err
+		}
+		reports = append(reports, report)
+	}
+	return reports, nil
 }
 
 func openSearchIndex(ctx context.Context, path string) (*sql.DB, error) {

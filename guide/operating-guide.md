@@ -169,7 +169,7 @@ The registry records the last scan's sources for diagnostics. It does not config
 4. Inspect its result before installing further unattended work.
 5. Run `tmix learning schedule enable` to install the current user's hourly job.
 
-The worker sends selected evidence and existing notes to the configured harness/provider. Inspect sensitive source logs before enabling it.
+The worker sends selected evidence and the existing notes that local search finds relevant to the configured harness/provider. Inspect sensitive source logs before enabling it.
 Session-learning and navigation requests run without model tools or saved sessions.
 Codex uses an ephemeral read-only sandbox with shell tools and hooks disabled for these requests.
 Codex retains model/provider settings but disables MCP, app, browser, and computer tools for reviews.
@@ -233,6 +233,7 @@ Do not use session completion or abort commands for navigation proposals.
 
 An invalid map result returns to the model with the validation errors, for at most three attempts.
 A navigation failure does not stop session learning. The job reports it as `navigation_error` and fails after its batches.
+Learning selects notes with hybrid search. If that is unavailable, it uses BM25 and reports the reason in `retrieval_fallback`; the job can still succeed. To enable hybrid search, install `llama-server` and put the embedding model at `retrieval.model` (default `~/models/Qwen3-Embedding-0.6B-Q8_0.gguf`).
 An index rebuild failure does not discard learned notes. The job reports it as `index_error` and fails; run `tmix index` after you correct the retrieval configuration.
 Pending maintenance remains for the next invocation, which does not retry it again within the same run.
 A saved navigation proposal that awaits approval or conflicts with newer notes still pauses lesson publication.

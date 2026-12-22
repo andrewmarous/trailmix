@@ -19,6 +19,7 @@ Do not add it yourself without the user's request.
 
 1. Run `tmix learning schedule status`.
    If `last_failure.status` is `failed`, tell the user its time, error, and remaining work.
+   If `last_job.retrieval_fallback` is set, tell the user that learning used BM25 instead of hybrid search, and why.
    Use `last_job.last_success` to distinguish a historical failure from one without a later successful invocation.
 2. When prior knowledge can affect the task, run `tmix read navigation/index` once per session.
    Follow relevant topic maps, then read the underlying notes before relying on them.

@@ -23,7 +23,8 @@ runtime = "/absolute/path/to/llama-server"
 model = "/absolute/path/to/Qwen3-Embedding-0.6B-Q8_0.gguf"
 ```
 
-Text is the default mode. Hybrid requires explicit configuration.
+Text is the default mode for `tmix search`. Learning always tries hybrid and falls back to text.
+The default runtime is `llama-server` on PATH. The default model is `~/models/Qwen3-Embedding-0.6B-Q8_0.gguf`; install both yourself.
 In hybrid mode, an empty model path produces an error, not a download or text fallback.
 A runtime command name can use PATH. Model and state paths must be absolute paths, or start with `~/`.
 Configuration changes do not build or modify indexes.

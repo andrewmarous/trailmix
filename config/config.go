@@ -67,6 +67,7 @@ func Defaults(home string) Config {
 	var c Config
 	c.Retrieval.Mode = "text"
 	c.Retrieval.Runtime = "llama-server"
+	c.Retrieval.Model = filepath.Join(home, "models", "Qwen3-Embedding-0.6B-Q8_0.gguf")
 	c.Sync.Remote = "origin"
 	c.Sync.Schedule.Interval = "5m"
 	c.Vault.Path = filepath.Join(home, ".trailmix")
@@ -193,10 +194,11 @@ interval = "5m"
 path = "~/.trailmix"
 
 [retrieval]
-# text uses BM25 only; hybrid adds local query embeddings and rank fusion.
+# Mode for tmix search. text uses BM25 only; hybrid adds local query embeddings and rank fusion.
+# Learning always tries hybrid and falls back to BM25 if the runtime or model is missing.
 mode = "text"
 runtime = "llama-server"
-model = "" # Required for hybrid: installed Qwen3-Embedding-0.6B GGUF.
+model = "~/models/Qwen3-Embedding-0.6B-Q8_0.gguf" # Not downloaded automatically.
 # state_dir = "/absolute/path/to/local/index" # Default: vault-scoped machine cache.
 
 [learning]

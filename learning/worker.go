@@ -28,6 +28,7 @@ type JobStatus struct {
 	NavigationID           string   `json:"navigation_id,omitempty"`
 	NavigationError        string   `json:"navigation_error,omitempty"`
 	IndexError             string   `json:"index_error,omitempty"`
+	RetrievalFallback      string   `json:"retrieval_fallback,omitempty"`
 	Started                string   `json:"started"`
 	Finished               string   `json:"finished,omitempty"`
 	LastSuccess            string   `json:"last_success,omitempty"`
@@ -522,10 +523,19 @@ func maintainScheduledConsolidation(ctx context.Context, c config.Config, status
 }
 
 // refreshSearchIndex records an index failure without discarding learned work.
+// It keeps the embeddings that learning uses; text search reads the same index.
 func refreshSearchIndex(ctx context.Context, c config.Config, status *JobStatus) {
 	v, err := vault.Open(c.Vault.Path)
 	if err == nil {
-		_, err = retrieval.IndexConfigured(ctx, v, c.Retrieval)
+		settings := c.Retrieval
+		if status.RetrievalFallback == "" {
+			settings.Mode = "hybrid"
+		}
+		_, err = retrieval.IndexConfigured(ctx, v, settings)
+		if err != nil && settings.Mode != c.Retrieval.Mode && ctx.Err() == nil {
+			status.RetrievalFallback = err.Error()
+			_, err = retrieval.IndexConfigured(ctx, v, c.Retrieval)
+		}
 	}
 	if err != nil {
 		status.IndexError = err.Error()
@@ -551,26 +561,27 @@ func runBatch(ctx context.Context, c config.Config, status *JobStatus, packets [
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		notes, err := collectNotes(c.Vault.Path, c.Learning.MaxInputBytes)
+		notes, all, err := selectNotes(ctx, c, status, packets)
 		if err != nil {
 			return err
 		}
-		input, err := json.Marshal(struct {
-			Packets []Packet          `json:"packets"`
-			Notes   map[string]string `json:"existing_notes"`
-		}{packets, notes})
+		result, err := reviewBatch(ctx, c, packets, notes)
 		if err != nil {
 			return err
 		}
-		if len(input) > c.Learning.MaxInputBytes {
-			return fmt.Errorf("review input exceeds learning.max_input_bytes; reduce max_turns or increase the input limit")
-		}
-		result, err := invokeHarness(ctx, c, input)
-		if err != nil {
-			if ctx.Err() != nil {
-				return fmt.Errorf("learning batch interrupted (%v): %w", ctx.Err(), err)
+		// The reviewer must see a note's full text before replacing it. Supply any
+		// existing note it tried to edit unseen and review once more; failing here
+		// would repeat the same paid request every hour.
+		if unseen := unseenEdits(result, notes, all); len(unseen) > 0 {
+			for _, path := range unseen {
+				notes[path] = all[path]
 			}
-			return err
+			if result, err = reviewBatch(ctx, c, packets, notes); err != nil {
+				return err
+			}
+			if unseen = unseenEdits(result, notes, all); len(unseen) > 0 {
+				return fmt.Errorf("review edits existing notes it was not shown: %s", strings.Join(unseen, ", "))
+			}
 		}
 		proposal, err := makeProposal(c, status.RunID, result, packets, notes)
 		if err != nil {
@@ -593,6 +604,35 @@ func runBatch(ctx context.Context, c config.Config, status *JobStatus, packets [
 		return nil
 	}
 	return ApplyProposal(c, status.RunID)
+}
+
+func reviewBatch(ctx context.Context, c config.Config, packets []Packet, notes map[string]string) (Result, error) {
+	input, err := json.Marshal(struct {
+		Packets []Packet          `json:"packets"`
+		Notes   map[string]string `json:"existing_notes"`
+	}{packets, notes})
+	if err != nil {
+		return Result{}, err
+	}
+	if len(input) > c.Learning.MaxInputBytes {
+		return Result{}, fmt.Errorf("review input exceeds learning.max_input_bytes; reduce max_turns or increase the input limit")
+	}
+	result, err := invokeHarness(ctx, c, input)
+	if err != nil && ctx.Err() != nil {
+		return result, fmt.Errorf("learning batch interrupted (%v): %w", ctx.Err(), err)
+	}
+	return result, err
+}
+
+func unseenEdits(result Result, seen, all map[string]string) []string {
+	var paths []string
+	for _, change := range result.Changes {
+		_, exists := all[change.Path]
+		if _, ok := seen[change.Path]; exists && !ok {
+			paths = append(paths, change.Path)
+		}
+	}
+	return paths
 }
 
 func ApplyProposal(c config.Config, id string) error {

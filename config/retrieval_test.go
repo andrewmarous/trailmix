@@ -26,3 +26,17 @@ func TestRetrievalConfigurationExpandsLocalArtifactPaths(t *testing.T) {
 		t.Fatalf("relative artifact path: %v", err)
 	}
 }
+
+func TestTemplateMatchesRetrievalDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := Create(path); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, "/home/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Retrieval != Defaults("/home/test").Retrieval || c.Retrieval.Model != "/home/test/models/Qwen3-Embedding-0.6B-Q8_0.gguf" {
+		t.Fatalf("%+v", c.Retrieval)
+	}
+}

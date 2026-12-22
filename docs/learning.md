@@ -91,7 +91,11 @@ A batch failure stops processing without discarding successful batches or markin
 Source and session errors prevent a full-success result.
 Proposal mode still pauses for approval after one batch.
 Evidence and existing notes are sent to the configured harness/provider; inspect sensitive source logs before enabling this.
-The worker includes existing notes to detect duplicates and corrections.
+The worker includes relevant existing notes to detect duplicates and corrections.
+It runs one local search per user message, plus one for the repository and the files the session mentions, and sends the full text of each query's top eight notes. Navigation maps that link to those notes are included. There is no total note limit, so sessions that cover more topics send more notes.
+These searches use hybrid retrieval when `llama-server` and the model at `retrieval.model` are installed, even if `retrieval.mode` is `text`. Live `tmix search` keeps the configured mode.
+If hybrid retrieval fails, the job uses BM25 and records the reason in `retrieval_fallback`. If BM25 also fails, the batch stops before any model call and its turns stay pending.
+If a review edits an existing note that it was not given, the worker adds that note and repeats the review once.
 Oversized input fails rather than silently dropping evidence or notes.
 Reduce `max_turns` or increase `max_input_bytes` to resolve an input-limit failure.
 Limits bound input, output, turns, and model runtime, not provider expenditure.

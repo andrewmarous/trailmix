@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Send learning reviews only the notes that local search finds relevant, instead of the whole vault. Learning uses hybrid search when `llama-server` and the embedding model are installed, and falls back to BM25.
+- Default `retrieval.model` to `~/models/Qwen3-Embedding-0.6B-Q8_0.gguf`. Search stays in text mode by default.
 - Add shared TOML settings for the vault, learning worker, sources, sync remote, and named remotes.
 - Add bounded Pi and Codex learning adapters, queued proposals, and opt-in automatic publication.
 - Add hourly learning-job installation through macOS launchd and Linux systemd user timers.
