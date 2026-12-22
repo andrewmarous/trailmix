@@ -69,6 +69,7 @@ type openCodeStream struct {
 	session   string
 	text      []byte
 	err       string
+	errEvent  string
 	steps     int
 	exhausted bool
 }
@@ -101,6 +102,7 @@ func (w *openCodeStream) Write(b []byte) (int, error) {
 				w.text = []byte(event.Part.Text)
 			case "error":
 				w.err = event.Error.Type
+				w.errEvent = string(w.pending[:i])
 			}
 		}
 		w.pending = w.pending[i+1:]

@@ -221,6 +221,7 @@ Both jobs read the TOML file on each invocation.
 Status includes installed files, OS job state, the latest invocation, and the retained failure report.
 Invocation reports include targeted/completed sessions and turns, completed batches, remaining turns, and the current batch's ranges.
 The registry directory stores bounded reports in `last_job.json` and `last_failure.json`, not raw harness output.
+After a failed model call, `last_harness_error.log` in that directory holds the harness's own error output, limited to its last 64 KiB of stderr plus any final error event. It is private to your user and is replaced by the next failure.
 Later successful runs preserve the last failure report.
 The updated agent skill checks this status at the start of each interaction and surfaces retained failures, including later successful invocations.
 Refresh copied agent skills after upgrading. Existing agent sessions need the updated skill.

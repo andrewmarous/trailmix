@@ -81,12 +81,20 @@ func decodeResult(b []byte) (Result, error) {
 type boundedOutput struct {
 	bytes.Buffer
 	limit    int
+	tail     bool // Keep the end, where harnesses report errors, not the start.
 	overflow bool
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
 	n := len(p)
 	remaining := b.limit - b.Len()
+	if b.tail && len(p) > remaining {
+		b.overflow = true
+		kept := append(append([]byte(nil), b.Bytes()...), p...)
+		b.Reset()
+		p = kept[len(kept)-b.limit:]
+		remaining = b.limit
+	}
 	if len(p) > remaining {
 		b.overflow = true
 		p = p[:remaining]
@@ -262,7 +270,7 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 	}
 	cmd.Stdin = bytes.NewReader(append([]byte(instructions+"\n\nReview input (JSON data):\n"), prompt...))
 	stdout := boundedOutput{limit: 1024 * 1024}
-	stderr := boundedOutput{limit: 64 * 1024}
+	stderr := boundedOutput{limit: 64 * 1024, tail: true}
 	cmd.Stdout = &stdout
 	var activity *consolidationActivity
 	if readDir != "" && c.Learning.Harness == "codex" {
@@ -299,7 +307,7 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		return Result{}, fmt.Errorf("OpenCode exceeded its harness activity/output budget")
 	}
 	if openCode.err != "" {
-		return Result{}, fmt.Errorf("OpenCode learning invocation failed (%s)", openCode.err)
+		return Result{}, harnessFailure(ctx, c, fmt.Errorf("OpenCode reported %s", openCode.err), stderr.String()+"\n"+openCode.errEvent)
 	}
 	if err != nil {
 		if readDir != "" && c.Learning.Harness == "pi" {
@@ -310,7 +318,14 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 		if activity != nil && activity.exhausted {
 			return Result{}, fmt.Errorf("consolidation exceeded its harness activity/output budget")
 		}
-		return Result{}, fmt.Errorf("%s learning invocation failed (check harness authentication/configuration): %w", c.Learning.Harness, err)
+		output := stderr.String()
+		switch c.Learning.Harness {
+		case "codex":
+			output += "\n" + stdout.String() // JSON mode reports errors as events.
+		case "claude":
+			output += "\n" + claudeError(stream.final)
+		}
+		return Result{}, harnessFailure(ctx, c, err, output)
 	}
 	if activity != nil && activity.exhausted {
 		return Result{}, fmt.Errorf("consolidation exceeded its harness activity/output budget")
@@ -331,7 +346,7 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 	if c.Learning.Harness == "codex" {
 		f, e := os.Open(output)
 		if e != nil {
-			return Result{}, fmt.Errorf("Codex did not produce a final result: %w", e)
+			return Result{}, harnessFailure(ctx, c, fmt.Errorf("Codex did not produce a final result: %w", e), stderr.String()+"\n"+stdout.String())
 		}
 		defer f.Close()
 		b, err = io.ReadAll(io.LimitReader(f, resultLimit+1))
@@ -346,7 +361,7 @@ func invokeReviewIn(ctx context.Context, c config.Config, prompt []byte, instruc
 			Output  json.RawMessage `json:"structured_output"`
 		}
 		if e := json.Unmarshal(stream.final, &final); e != nil || final.IsError || final.Subtype != "success" {
-			return Result{}, fmt.Errorf("Claude Code did not produce a successful result (%s)", final.Subtype)
+			return Result{}, harnessFailure(ctx, c, fmt.Errorf("Claude Code did not produce a successful result (%s)", final.Subtype), stderr.String()+"\n"+claudeError(stream.final))
 		}
 		b = final.Output
 	}

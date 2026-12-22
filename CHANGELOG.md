@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Report why a learning model call failed, such as a usage limit, and save the harness error output in a private `last_harness_error.log`.
+- Name the invalid evidence entry in consolidation feedback.
 - Send learning reviews only the notes that local search finds relevant, instead of the whole vault. Learning uses hybrid search when `llama-server` and the embedding model are installed, and falls back to BM25.
 - Default `retrieval.model` to `~/models/Qwen3-Embedding-0.6B-Q8_0.gguf`. Search stays in text mode by default.
 - Add shared TOML settings for the vault, learning worker, sources, sync remote, and named remotes.

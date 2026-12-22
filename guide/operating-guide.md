@@ -326,6 +326,7 @@ Linux requires a running user manager; logout persistence requires separately en
 Run `tmix learning schedule status` for installed files, OS status, the latest invocation, and the retained failure report.
 The invocation report includes targeted and completed session/turn counts, completed batches, remaining turns, and the current batch's ranges.
 The registry stores these reports in `last_job.json` and `last_failure.json`, without raw transcripts or harness output.
+If a model call fails, the report gives a short reason, such as `usage or rate limit reached`. The harness's own error output is in `last_harness_error.log` in the same directory, readable only by you. Each failure replaces it. It can contain sensitive content; do not copy it into notes or issues.
 Successful runs replace `last_job.json` but preserve `last_failure.json`.
 A forced termination can leave `last_job.status` as `running` without a final failure report.
 Linux learning services have no total runtime limit. Re-enable existing Linux learning jobs after upgrading to install this change.
