@@ -357,13 +357,14 @@ func validateConsolidation(root string, r Result, selected map[string]string, no
 		if len(ch.Evidence) == 0 || len(ch.Evidence) > 100 {
 			return fmt.Errorf("consolidation requires supporting evidence: %s", ch.Path)
 		}
-		for _, e := range ch.Evidence {
+		for i, e := range ch.Evidence {
 			if e.Note != "" {
 				if _, ok := notes[e.Note]; !ok || !substantive(e.Note) || e.SessionID != "" || e.Turn != 0 {
 					return fmt.Errorf("invalid supporting note: %s", e.Note)
 				}
 			} else if !sessionName.MatchString(e.SessionID) || e.Turn < 1 {
-				return fmt.Errorf("invalid session evidence: %s", ch.Path)
+				// The model sees only this message when it repairs the result.
+				return fmt.Errorf("invalid session evidence: %s: evidence entry %d has session_id %.100q and turn %d; session_id must be HARNESS/NATIVE_ID, such as pi/ID, without trailmix://session/ or ?turns=, and turn must be 1 or higher; to cite a note, use only the note field", ch.Path, i+1, e.SessionID, e.Turn)
 			}
 		}
 	}

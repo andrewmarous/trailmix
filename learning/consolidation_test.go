@@ -463,3 +463,20 @@ func TestConsolidationExhaustionReportsHarnessFailure(t *testing.T) {
 		t.Fatalf("exhaustion hid the call failure: %v", err)
 	}
 }
+
+func TestConsolidationNamesInvalidEvidenceEntry(t *testing.T) {
+	notes := map[string]string{"a.md": "# A\n"}
+	for _, test := range []struct {
+		bad  Evidence
+		want string
+	}{
+		{Evidence{SessionID: "01a2", Turn: 3}, `a.md: evidence entry 2 has session_id "01a2" and turn 3`},
+		{Evidence{SessionID: "pi/01a2"}, `a.md: evidence entry 2 has session_id "pi/01a2" and turn 0`},
+	} {
+		result := Result{Summary: "s", Completed: []string{"a.md"}, Changes: []Change{{Path: "a.md", Content: "# A\n", Evidence: []Evidence{{Note: "a.md"}, test.bad}}}}
+		err := validateConsolidation(t.TempDir(), result, notes, notes)
+		if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "HARNESS/NATIVE_ID") {
+			t.Fatalf("unhelpful feedback: %v", err)
+		}
+	}
+}
