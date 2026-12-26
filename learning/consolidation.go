@@ -514,6 +514,7 @@ func maintainConsolidation(ctx context.Context, c config.Config, status *JobStat
 				}
 			}
 			if e == nil {
+				qualifyEvidence(result.Changes)
 				e = validateConsolidation(c.Vault.Path, result, s.Active.Selected, notes)
 			}
 			if e == nil {

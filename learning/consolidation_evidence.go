@@ -1,6 +1,10 @@
 package learning
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 func verifyEvidenceHashes(r *Registry, hashes map[string]string) error {
 	read := evidenceReader(r)
@@ -96,4 +100,33 @@ func validateConsolidationEvidence(changes []Change, notes map[string]string, ha
 		}
 	}
 	return nil
+}
+
+// Models often drop the harness prefix from structured evidence that they cite
+// correctly in Markdown. Restore it only when one cited session matches the ID
+// and turn; validation rejects everything else.
+func qualifyEvidence(changes []Change) {
+	for _, ch := range changes {
+		refs, err := markdownCitations(ch.Content)
+		if err != nil {
+			continue // Validation reports malformed citations.
+		}
+		for i, e := range ch.Evidence {
+			if e.SessionID == "" || strings.Contains(e.SessionID, "/") {
+				continue
+			}
+			matches := map[string]bool{}
+			for _, ref := range refs {
+				if strings.HasSuffix(ref.SessionID, "/"+e.SessionID) && slices.Contains(ref.Turns, e.Turn) {
+					matches[ref.SessionID] = true
+				}
+			}
+			if len(matches) != 1 {
+				continue
+			}
+			for id := range matches {
+				ch.Evidence[i].SessionID = id
+			}
+		}
+	}
 }

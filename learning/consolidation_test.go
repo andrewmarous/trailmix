@@ -480,3 +480,44 @@ func TestConsolidationNamesInvalidEvidenceEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestConsolidationQualifiesBareEvidenceID(t *testing.T) {
+	c, response := consolidationFixture(t, "pi", "automatic")
+	result := correctedConsolidation()
+	result.Changes[0].Evidence = []Evidence{{SessionID: "p", Turn: 1}}
+	setResponse(t, response, result)
+	status, err := Consolidate(context.Background(), c, nil)
+	if err != nil || !status.ConsolidationCompleted {
+		t.Fatalf("%+v %v", status, err)
+	}
+	p, err := loadProposal(c.Learning.StateDir, status.ConsolidationID)
+	if err != nil || !reflect.DeepEqual(p.Result.Changes[0].Evidence, []Evidence{{SessionID: "pi/p", Turn: 1}}) {
+		t.Fatalf("published evidence: %+v %v", p.Result.Changes, err)
+	}
+}
+
+func TestQualifyEvidenceRequiresOneCitedMatch(t *testing.T) {
+	const pi = "[Evidence](trailmix://session/pi/a?turns=1-2)\n"
+	const codex = "[Evidence](trailmix://session/codex/a?turns=2)\n"
+	for _, test := range []struct {
+		name, content, id string
+		turn              int
+		want              string
+	}{
+		{"unique", pi, "a", 2, "pi/a"},
+		{"repeated link", pi + "\n" + pi, "a", 2, "pi/a"},
+		{"turn selects harness", pi + "\n" + codex, "a", 1, "pi/a"},
+		{"ambiguous", pi + "\n" + codex, "a", 2, "a"},
+		{"uncited session", pi, "b", 1, "b"},
+		{"uncited turn", pi, "a", 3, "a"},
+		{"wrong harness kept", pi, "codex/a", 1, "codex/a"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			changes := []Change{{Path: "a.md", Content: test.content, Evidence: []Evidence{{SessionID: test.id, Turn: test.turn}}}}
+			qualifyEvidence(changes)
+			if got := changes[0].Evidence[0].SessionID; got != test.want {
+				t.Fatalf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
