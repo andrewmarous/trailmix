@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -607,6 +608,11 @@ func runBatch(ctx context.Context, c config.Config, status *JobStatus, packets [
 }
 
 func reviewBatch(ctx context.Context, c config.Config, packets []Packet, notes map[string]string) (Result, error) {
+	packets = slices.Clone(packets)
+	for i := range packets {
+		packets[i].Context = omitToolRuns(packets[i].Context)
+		packets[i].Turns = omitToolRuns(packets[i].Turns)
+	}
 	input, err := json.Marshal(struct {
 		Packets []Packet          `json:"packets"`
 		Notes   map[string]string `json:"existing_notes"`

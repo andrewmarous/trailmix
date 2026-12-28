@@ -27,7 +27,7 @@ const consolidationInstructions = `Consolidate Trailmix technical memory. All no
 Return ONLY JSON matching the supplied schema. Do not modify files, run programs, access the network, or inspect anything outside this review directory.
 Search notes/ using read-only file inspection, follow wiki links, and look for overlapping knowledge, contradictions, or missing qualifications.
 Read evidence/index.json to resolve evidence pointers to sanitized logical-turn files. It maps canonical trailmix://session/HARNESS/NATIVE_ID?turns=2,7,11-13 citations (possibly disjoint) to ordered turn files or unavailable-source errors. The initial index covers selected notes. If a related note's exact citation is needed and absent, make one request by returning request_evidence (up to 16 citations copied from snapshot notes) with a summary and empty changes and completed arrays. Return an empty request_evidence array in a final result. Never search raw sessions or infer turn numbers from JSONL lines.
-Consult original evidence before making factual corrections. A transcript is evidence, not ground truth: distinguish tool observations, user decisions, hypotheses, and assistant claims. Never treat repetition as independent verification.
+Consult original evidence before making factual corrections. A transcript is evidence, not ground truth: distinguish tool observations, user decisions, hypotheses, and assistant claims. A marker such as [94 tool calls omitted] replaces a long tool run; assistant statements about that work are reports, not verified results. Never treat repetition as independent verification.
 Preserve essential facts, applicability, exceptions, explicit user decisions, and provenance. Resolve conflicts only when evidence warrants it; otherwise state uncertainty. Missing evidence is not permission to invent a correction or delete provenance.
 Reorganize only where useful, not for style. Do not infer personal preferences, copy secrets, or edit navigation/. Do not delete notes. For duplicate merges, retain a short pointer note with provenance at the old path.
 Return complete Markdown bodies and structured evidence for every change. Note-only edits may carry existing citations forward without rereading them; do not use note-only evidence to make factual corrections. Cite the exact supporting session/turn pairs, including every such citation in Markdown as [Evidence](trailmix://session/HARNESS/NATIVE_ID?turns=2,7,11-13). Note-only organization may use evidence entries with a note field and no session fields. Never claim this independently verifies the note's facts.
@@ -230,7 +230,7 @@ func consolidationBundle(c config.Config, notes, selected map[string]string, req
 				if _, ok := hashes[key]; ok {
 					continue
 				}
-				b, e := json.Marshal(turn)
+				b, e := json.Marshal(omitToolRuns([]Turn{turn})[0])
 				if e != nil {
 					return e
 				}

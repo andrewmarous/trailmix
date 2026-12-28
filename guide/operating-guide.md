@@ -170,6 +170,9 @@ The registry records the last scan's sources for diagnostics. It does not config
 5. Run `tmix learning schedule enable` to install the current user's hourly job.
 
 The worker sends selected evidence and the existing notes that local search finds relevant to the configured harness/provider. Inspect sensitive source logs before enabling it.
+Learning and consolidation replace long tool runs with a marker such as `[94 tool calls omitted]`.
+A long run has more than 15 tool calls without a user message or an assistant message over 400 bytes. Questions the agent asks through a tool, and their answers, also end a run.
+All conversation stays. The session log is unchanged, and `tmix learning sessions read` still shows every parsed tool call.
 Session-learning and navigation requests run without model tools or saved sessions.
 Codex uses an ephemeral read-only sandbox with shell tools and hooks disabled for these requests.
 Codex retains model/provider settings but disables MCP, app, browser, and computer tools for reviews.

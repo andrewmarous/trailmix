@@ -7,6 +7,7 @@
 
 ## Unreleased
 
+- Omit tool calls and results from long autonomous runs in learning and consolidation input. Conversation is kept, and review progress is unaffected.
 - Report why a learning model call failed, such as a usage limit, and save the harness error output in a private `last_harness_error.log`.
 - Name the invalid evidence entry in consolidation feedback.
 - Restore a missing harness prefix in consolidation evidence when the note cites exactly one matching session and turn.
