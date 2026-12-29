@@ -60,6 +60,7 @@ type Proposal struct {
 	Policy         string            `json:"policy"`
 	Result         Result            `json:"result"`
 	Expected       map[string]string `json:"expected_sha256"`
+	Removed        []string          `json:"removed_pages,omitempty"`
 }
 
 func proposalPath(dir, id string) string {

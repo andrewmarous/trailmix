@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andrewmarous/trailmix/config"
 	"github.com/andrewmarous/trailmix/vault"
 )
 
@@ -375,9 +376,11 @@ func TestNavigationEnforcesTwoLevelStructure(t *testing.T) {
 			}
 		})
 	}
-	// A full rebuild must not leave an old-format page behind.
+	// A full rebuild must not leave an old-format page linked.
 	notes := map[string]string{"procedures/retry.md": "# Retry\n", "navigation/old.md": "# Old\n\n[[procedures/retry]]\n"}
-	if err := validateNavigation(navigationResult(), notes, true); err == nil || !strings.Contains(err.Error(), "existing map must be rewritten") {
+	linked := navigationResult()
+	linked.Changes[0].Content += "\n[[navigation/old]]\n"
+	if err := validateNavigation(linked, notes, true); err == nil || !strings.Contains(err.Error(), "existing map must be rewritten") {
 		t.Fatalf("%v", err)
 	}
 	if err := validateNavigation(navigationResult(), notes, false); err != nil {
@@ -500,4 +503,165 @@ func TestNavigationUpdateSendsOnlyMapsAndChangedNotes(t *testing.T) {
 	if body, err := v.Read("navigation/ops/retries"); err != nil || string(body) != moved.Changes[2].Content {
 		t.Fatalf("%s %v", body, err)
 	}
+}
+
+// mapsWithLinks returns a valid set of maps whose areas link the given number of notes.
+func mapsWithLinks(n int) (Result, map[string]string) {
+	r := navigationResult()
+	notes := map[string]string{"procedures/retry.md": "# Retry\n"}
+	r.Changes = r.Changes[:2]
+	r.Changes[1].Content = "# Operations\n\n"
+	for area := 0; n > 0; area++ {
+		name := fmt.Sprintf("navigation/ops/a%d", area)
+		r.Changes[1].Content += "- [[" + name + "]] — Area.\n"
+		body := "# Area\n\n"
+		for range min(n, navigationMaxLinks) {
+			body += fmt.Sprintf("- [[notes/n%d]] — Subject.\n", n)
+			notes[fmt.Sprintf("notes/n%d.md", n)] = "# Note\n"
+			n--
+		}
+		r.Changes = append(r.Changes, Change{Path: name + ".md", Content: body, Evidence: r.Changes[0].Evidence})
+	}
+	return r, notes
+}
+
+func TestNavigationLimitsTotalLinks(t *testing.T) {
+	r, notes := mapsWithLinks(100)
+	if err := validateNavigation(r, notes, true); err != nil {
+		t.Fatal(err)
+	}
+	r, notes = mapsWithLinks(101)
+	err := validateNavigation(r, notes, true)
+	if err == nil || !strings.Contains(err.Error(), "101 links in total") || !strings.Contains(err.Error(), "Remove at least 1") || !strings.Contains(err.Error(), "ops 101") {
+		t.Fatalf("%v", err)
+	}
+	// An update to one page counts the links on pages it does not change.
+	r, notes = mapsWithLinks(100)
+	for _, ch := range r.Changes {
+		notes[ch.Path] = ch.Content
+	}
+	last := r.Changes[len(r.Changes)-1]
+	last.Content += "- [[procedures/retry]] — Retrying.\n"
+	if err = validateNavigation(Result{Summary: "Add.", Changes: []Change{last}}, notes, false); err == nil || !strings.Contains(err.Error(), "101 links in total") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestNavigationKeepsMapsReachable(t *testing.T) {
+	evidence := []Evidence{{Note: "procedures/retry.md"}}
+	notes := map[string]string{"procedures/retry.md": "# Retry\n"}
+	for _, ch := range navigationResult().Changes {
+		notes[ch.Path] = ch.Content
+	}
+	for name, test := range map[string]struct {
+		change Change
+		want   string
+	}{
+		"new orphan":     {Change{Path: "navigation/ops/orphan.md", Content: "# Orphan\n", Evidence: evidence}, "cannot be reached"},
+		"orphaned child": {Change{Path: "navigation/ops.md", Content: "# Operations\n", Evidence: evidence}, "leaves map page navigation/ops/reliability.md unreachable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := validateNavigation(Result{Summary: "Update.", Changes: []Change{test.change}}, notes, false)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+}
+
+func TestNavigationRebuildDeletesUnusedMaps(t *testing.T) {
+	setup := func(t *testing.T, policy string) (config.Config, *vault.Vault) {
+		c, _ := workerFixture(t, "pi", policy)
+		v, _ := vault.Open(c.Vault.Path)
+		for path, body := range map[string]string{
+			"procedures/retry.md":     "# Retry\n\nVerified.\n",
+			"navigation/old.md":       "# Old\n\n[[navigation/old/area]]\n",
+			"navigation/old/area.md":  "# Area\n\n[[procedures/retry]]\n",
+			"procedures/unrelated.md": "# Unrelated\n",
+		} {
+			if err := v.Write(path, []byte(body), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setResponse(t, filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json"), navigationResult())
+		return c, v
+	}
+	gone := func(t *testing.T, v *vault.Vault) {
+		t.Helper()
+		for _, path := range []string{"navigation/old", "navigation/old/area"} {
+			if _, err := v.Read(path); !os.IsNotExist(err) {
+				t.Fatalf("unused map %s survived: %v", path, err)
+			}
+		}
+		for _, path := range []string{"procedures/retry", "procedures/unrelated", "navigation/ops/reliability", "navigation/recent"} {
+			if _, err := v.Read(path); err != nil {
+				t.Fatalf("lost %s: %v", path, err)
+			}
+		}
+	}
+	t.Run("automatic", func(t *testing.T) {
+		c, v := setup(t, "automatic")
+		if _, err := BuildNavigation(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, v)
+	})
+	t.Run("approval lists pages and resumes after interruption", func(t *testing.T) {
+		c, v := setup(t, "proposals")
+		s, err := BuildNavigation(context.Background(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := loadProposal(c.Learning.StateDir, s.NavigationID)
+		if err != nil || !slices.Equal(p.Removed, []string{"navigation/old.md", "navigation/old/area.md"}) {
+			t.Fatalf("%+v %v", p.Removed, err)
+		}
+		if _, err = v.Read("navigation/old"); err != nil {
+			t.Fatal("deleted before approval")
+		}
+		// Simulate a process stopping after the writes and the first deletion.
+		if err = writeRecent(c, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, ch := range p.Result.Changes {
+			if err = v.Write(ch.Path, []byte(ch.Content), true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = os.Remove(filepath.Join(c.Vault.Path, "navigation/old.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err = ApplyProposal(c, s.NavigationID); err != nil {
+			t.Fatal(err)
+		}
+		gone(t, v)
+	})
+	t.Run("edited page is kept", func(t *testing.T) {
+		c, v := setup(t, "proposals")
+		s, err := BuildNavigation(context.Background(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = v.Write("navigation/old/area", []byte("# Area\n\nEdited.\n"), true); err != nil {
+			t.Fatal(err)
+		}
+		if err = ApplyProposal(c, s.NavigationID); err == nil || !strings.Contains(err.Error(), "source changed") {
+			t.Fatalf("%v", err)
+		}
+		if _, err = v.Read("navigation/old/area"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("page linked from a note", func(t *testing.T) {
+		c, v := setup(t, "automatic")
+		if err := v.Write("procedures/unrelated", []byte("# Unrelated\n\n[[old]]\n"), true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := BuildNavigation(context.Background(), c); err == nil || !strings.Contains(err.Error(), "procedures/unrelated.md links to it") {
+			t.Fatalf("%v", err)
+		}
+		if _, err := v.Read("navigation/old"); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

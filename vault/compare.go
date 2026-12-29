@@ -48,3 +48,38 @@ func (v *Vault) WriteIfUnchanged(name string, content []byte, expectedDigest str
 	}
 	return publish(p, content, exists)
 }
+
+// RemoveIfUnchanged deletes a note only when its content still matches the digest.
+// A note that is already absent is not an error, so publication can be retried.
+func (v *Vault) RemoveIfUnchanged(name, expectedDigest string) (err error) {
+	p, err := v.note(name)
+	if err != nil {
+		return err
+	}
+	if _, err = os.Lstat(p); os.IsNotExist(err) {
+		return nil
+	}
+	lock, err := v.lockNote(p)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Unlock()) }()
+	info, err := os.Lstat(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("note is not a regular file: %s", name)
+	}
+	current, err := os.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(current)) != expectedDigest {
+		return fmt.Errorf("note changed since review: %s", name)
+	}
+	return os.Remove(p)
+}

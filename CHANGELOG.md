@@ -7,6 +7,7 @@
 
 ## Unreleased
 
+- Limit navigation to 100 links across all area maps, chosen for knowledge an agent would not think to search for. Existing vaults need one `tmix learning navigation build`; until then, scheduled map updates pause and jobs report the command. Rebuilds now delete map pages that are no longer linked.
 - Retry a failed learning batch at most five times, waiting up to 12 hours between tries, then set it aside. Add `tmix learning sessions retry SESSION`.
 - Send only maps and changed notes in routine navigation updates, instead of every linked note.
 - Omit tool calls and results from long autonomous runs in learning and consolidation input. Conversation is kept, and review progress is unaffected.

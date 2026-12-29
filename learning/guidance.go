@@ -70,7 +70,13 @@ func AddGuidance(root, name, content string, overwrite bool) error {
 // publishGuidance requires validated changes and the vault operation lock.
 // Each note also checks its baseline under its own lock before publication.
 func publishGuidance(root string, changes []Change, expected map[string]string) error {
-	if len(changes) == 0 {
+	return publishWithRemovals(root, changes, expected, nil)
+}
+
+// publishWithRemovals also deletes notes, given their baseline hashes, after every
+// write succeeds. Staged link validation covers the deletions.
+func publishWithRemovals(root string, changes []Change, expected, removed map[string]string) error {
+	if len(changes)+len(removed) == 0 {
 		return nil
 	}
 	notes, err := collectNotes(root, 16*1024*1024)
@@ -85,6 +91,9 @@ func publishGuidance(root string, changes []Change, expected map[string]string) 
 	staged, _ := vault.Open(stage)
 	real, _ := vault.Open(root)
 	for path, body := range notes {
+		if _, ok := removed[path]; ok {
+			continue
+		}
 		if err = staged.Write(path, []byte(body), false); err != nil {
 			return err
 		}
@@ -110,11 +119,20 @@ func publishGuidance(root string, changes []Change, expected map[string]string) 
 		return err
 	}
 	// Navigate validates every link in the staged vault, regardless of this name.
-	if _, err = staged.Navigate(changes[0].Path); err != nil {
+	probe := navigationRoot
+	if len(changes) > 0 {
+		probe = changes[0].Path
+	}
+	if _, err = staged.Navigate(probe); err != nil {
 		return fmt.Errorf("guidance links invalid: %w", err)
 	}
 	for _, change := range changes {
 		if err = real.WriteIfUnchanged(change.Path, []byte(change.Content), expected[change.Path]); err != nil {
+			return err
+		}
+	}
+	for path, hash := range removed {
+		if err = real.RemoveIfUnchanged(path, hash); err != nil {
 			return err
 		}
 	}

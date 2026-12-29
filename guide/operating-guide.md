@@ -204,17 +204,20 @@ Maps have two levels below the root, and validation enforces them:
 - `navigation/DOMAIN.md` links only to its area maps, `navigation/DOMAIN/AREA.md`.
 - Area maps link only to substantive notes.
 
+All area maps together have at most 100 links. They favor notes that an agent should know about but would not think to search for.
+General domains link only notes that matter to unrelated projects. Project and field domains link starting points for work there. Search still finds every other note.
 Each page has at most 12 links. The root has a 4 KiB limit; other pages have an 8 KiB limit.
 Each line that contains a link has at most 160 bytes.
-A full area map is split into sibling areas, not trimmed.
+An area map with more than 12 links worth keeping is split into sibling areas.
+Every map page must be reachable from the root.
 Descriptions name a subject and the tasks for which it is useful.
 They exclude verification status, dates, conclusions, and rules; those stay in the notes.
-Navigation does not edit or delete substantive notes, delete map pages, or advance session-review progress.
 
 `navigation/recent.md` is written by Trailmix, not the model.
 It lists the 10 newest notes created by session learning, with their paths.
 Edits and consolidation do not appear there; they belong in the subject maps.
-Navigation does not edit or delete substantive notes, delete map pages, or advance session-review progress.
+Navigation does not edit or delete substantive notes, or advance session-review progress.
+Only an explicit rebuild deletes map pages: those that the new root no longer reaches. A proposal lists them in `removed_pages`.
 
 Each invocation finishes pending navigation before new learning batches.
 If no navigation state exists or the root is missing, the worker builds an initial map from existing notes.
@@ -242,9 +245,9 @@ An index rebuild failure does not discard learned notes. The job reports it as `
 Pending maintenance remains for the next invocation, which does not retry it again within the same run.
 A saved navigation proposal that awaits approval or conflicts with newer notes still pauses lesson publication.
 
-Maps from before the two-level structure require an explicit `tmix learning navigation build`.
+Maps from before the two-level structure or the 100-link limit require an explicit `tmix learning navigation build`.
 Scheduled jobs do not restructure them. Until the rebuild, jobs continue learning and report the required command.
-A rebuild must rewrite every existing map page into the new structure.
+A rebuild sends the whole vault to the model once, and rewrites or deletes every map page that does not fit the current structure.
 An interrupted lesson proposal recovers before navigation processes its potentially partial publication.
 Source and map baselines prevent publishing navigation based on changed notes.
 Navigation publication can retry after partial writes without another model request.

@@ -123,7 +123,7 @@ This operation can incur provider charges and does not scan or review sessions.
 It reports a `navigation_id` and private `proposal_path` when a proposal is produced.
 Accept with `tmix learning accept NAVIGATION_ID`.
 To replace a rejected or conflicting proposal, run `tmix learning navigation discard NAVIGATION_ID`.
-The next invocation regenerates it from current notes; published pages are not deleted.
+The next invocation regenerates it from current notes; discarding does not change published pages. An accepted rebuild deletes map pages that the new root no longer reaches.
 Session completion and abort commands apply only to lesson proposals, not navigation.
 See `tmix instructions` for maintenance, input limits, and retry behavior.
 
