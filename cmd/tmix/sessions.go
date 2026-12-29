@@ -22,6 +22,7 @@ Commands:
   read RUN        Print review evidence for a run (untrusted source data)
   complete RUN    Advance reviewed counts; supply review outcome on stdin
   abort RUN       Close a run without advancing reviewed counts
+  retry SESSION   Clear retry delays and limits after failed review attempts
   reset SESSION   Reset a session's reviewed count after history reconciliation
 Options (before COMMAND):
   --state-dir PATH           Local registry directory (independent of --vault)
@@ -65,7 +66,7 @@ func runSessions(ctx context.Context, args []string, in io.Reader, out, diagnost
 	action := args[0]
 	count := 1
 	switch action {
-	case "read", "complete", "abort", "reset":
+	case "read", "complete", "abort", "reset", "retry":
 		count = 2
 	case "scan", "status", "begin", "config":
 	default:
@@ -150,6 +151,9 @@ func runSessions(ctx context.Context, args []string, in io.Reader, out, diagnost
 			result, err = r.Close(args[1], "", true)
 		case "reset":
 			err = r.Reset(args[1])
+			result = r
+		case "retry":
+			err = r.Retry(args[1])
 			result = r
 		}
 		return err

@@ -2,12 +2,14 @@ package learning
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
 // captureWork freezes eligible ranges, including their evidence digests. Later
-// source appends cannot enlarge this invocation's workload.
-func (r *Registry) captureWork(before time.Time) ([]Range, error) {
+// source appends cannot enlarge this invocation's workload. Batches that wait for
+// a retry or used all retries are left out and counted in status.
+func (r *Registry) captureWork(before time.Time, status *JobStatus) ([]Range, error) {
 	var work []Range
 	for _, s := range r.Sessions {
 		if s.Error != "" || s.PendingTurns == 0 {
@@ -31,7 +33,17 @@ func (r *Registry) captureWork(before time.Time) ([]Range, error) {
 				if err != nil {
 					return nil, err
 				}
-				if !completed.After(before) {
+				waiting, setAside := s.held(n, before)
+				if waiting {
+					status.TurnsWaiting++
+				}
+				if setAside {
+					status.TurnsSetAside++
+					if !slices.Contains(status.SessionsSetAside, s.ID) {
+						status.SessionsSetAside = append(status.SessionsSetAside, s.ID)
+					}
+				}
+				if !completed.After(before) && !waiting && !setAside {
 					if start == 0 {
 						start = n
 					}
@@ -84,7 +96,11 @@ func (r *Registry) beginCaptured(root string, limit int, work []Range) (*Run, er
 	if len(ranges) == 0 {
 		return nil, nil
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	started := time.Now()
+	for _, item := range ranges {
+		r.session(item.SessionID).recordAttempt(item, started)
+	}
+	now := started.UTC().Format(time.RFC3339Nano)
 	r.Runs = append(r.Runs, Run{ID: now, Started: now, WorkerVault: root, Ranges: ranges})
 	return &r.Runs[len(r.Runs)-1], nil
 }

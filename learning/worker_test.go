@@ -290,6 +290,7 @@ func TestInvalidResultsNeverAdvanceAndRetry(t *testing.T) {
 	}
 	assertReviewed(t, c, 0)
 	setResponse(t, response, Result{Summary: "No useful lesson.", Changes: []Change{}})
+	retryNow(t, c.Learning.StateDir)
 	if _, err := RunOnce(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}

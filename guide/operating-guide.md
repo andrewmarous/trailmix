@@ -219,6 +219,7 @@ Navigation does not edit or delete substantive notes, delete map pages, or advan
 Each invocation finishes pending navigation before new learning batches.
 If no navigation state exists or the root is missing, the worker builds an initial map from existing notes.
 After each published lesson batch, the worker updates navigation before starting another batch.
+A routine update sends the model the maps and the changed notes, not the other linked notes. Initial construction and explicit rebuilds send the whole vault.
 Initial construction can run even when no session turns are pending.
 Navigation follows `learning.publication`; there is no separate publication setting.
 A no-change navigation result needs no approval.
@@ -320,9 +321,12 @@ With `automatic`, validated proposals publish without interactive approval. A su
 Publication checks note baselines and staged links. Conflicts leave progress unchanged rather than overwriting newer content.
 Durable proposals support retries after partial publication; multiple note writes are not a filesystem transaction.
 A separate worker lock prevents overlapping jobs. The registry lock is released during model execution.
-A failed batch stops the invocation. Completed batches retain their progress, and unfinished turns remain eligible for retry.
+A failed batch stops the invocation. Completed batches retain their progress, and unfinished turns remain pending.
+A batch that fails, times out, or is interrupted waits 1, 2, 4, 8, then 12 hours between tries. Later jobs process other pending turns in the meantime and report the delayed turns as `turns_waiting`.
+After five retries, the batch is set aside. Its turns stay pending, and jobs report them in `turns_set_aside` and `sessions_set_aside` and finish as failed.
+After you correct the cause, run `tmix learning sessions retry SESSION` to clear the delays and limits for that session.
 Coverage errors prevent a full-success result, even when all readable sessions complete.
-Interrupted worker runs without a durable result retry later. Manual active reviews require user resolution.
+Interrupted worker runs without a durable result retry after the same delays. Manual active reviews require user resolution.
 
 macOS uses a launchd LaunchAgent; Linux uses a systemd user service and timer. Other platforms are unsupported.
 Linux requires a running user manager; logout persistence requires separately enabled user lingering.

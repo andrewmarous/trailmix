@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,20 +22,21 @@ type Source struct {
 	Errors  []string `json:"errors,omitempty"`
 }
 type Session struct {
-	ID                  string     `json:"id"`
-	Harness             string     `json:"harness"`
-	NativeID            string     `json:"native_id"`
-	Path                string     `json:"path"`
-	CWD                 string     `json:"cwd"`
-	CompletedTurns      int        `json:"completed_turns"`
-	ReviewedTurns       int        `json:"reviewed_turns"`
-	PendingTurns        int        `json:"pending_turns"`
-	BeforeCutoffTurns   int        `json:"before_cutoff_turns"`
-	ReviewedSpans       []TurnSpan `json:"reviewed_spans,omitempty"`
-	ReviewedThroughTurn int        `json:"reviewed_through_turn,omitempty"`
-	ReviewedDigest      string     `json:"reviewed_digest,omitempty"`
-	LastRun             string     `json:"last_run,omitempty"`
-	Error               string     `json:"error,omitempty"`
+	ID                  string       `json:"id"`
+	Harness             string       `json:"harness"`
+	NativeID            string       `json:"native_id"`
+	Path                string       `json:"path"`
+	CWD                 string       `json:"cwd"`
+	CompletedTurns      int          `json:"completed_turns"`
+	ReviewedTurns       int          `json:"reviewed_turns"`
+	PendingTurns        int          `json:"pending_turns"`
+	BeforeCutoffTurns   int          `json:"before_cutoff_turns"`
+	ReviewedSpans       []TurnSpan   `json:"reviewed_spans,omitempty"`
+	ReviewedThroughTurn int          `json:"reviewed_through_turn,omitempty"`
+	ReviewedDigest      string       `json:"reviewed_digest,omitempty"`
+	LastRun             string       `json:"last_run,omitempty"`
+	Retries             []BatchRetry `json:"retries,omitempty"`
+	Error               string       `json:"error,omitempty"`
 }
 type Range struct {
 	SessionID   string `json:"session_id"`
@@ -462,6 +464,7 @@ func (r *Registry) Close(id, outcome string, abort bool) (*Run, error) {
 				s.ReviewedDigest = item.Digest
 			}
 			s.LastRun = id
+			s.Retries = slices.DeleteFunc(s.Retries, func(b BatchRetry) bool { return s.reviewed(b.FromTurn) })
 		}
 		for _, item := range run.Ranges {
 			s := r.session(item.SessionID)
@@ -493,6 +496,7 @@ func (r *Registry) Reset(id string) error {
 	s.ReviewedSpans = nil
 	s.ReviewedDigest = ""
 	s.LastRun = ""
+	s.Retries = nil
 	s.PendingTurns = s.CompletedTurns - s.BeforeCutoffTurns
 	return nil
 }

@@ -105,6 +105,7 @@ func TestSessionsCLIConfigurationAndProgress(t *testing.T) {
 	}
 	// Reset retains history but clears the watermark, then the next scan clears
 	// any reconciliation flag.
+	must("", "retry", "pi/one")
 	must("", "reset", "pi/one")
 	must("", "scan")
 	json.Unmarshal(must("", "status"), &registry)

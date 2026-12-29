@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Retry a failed learning batch at most five times, waiting up to 12 hours between tries, then set it aside. Add `tmix learning sessions retry SESSION`.
+- Send only maps and changed notes in routine navigation updates, instead of every linked note.
 - Omit tool calls and results from long autonomous runs in learning and consolidation input. Conversation is kept, and review progress is unaffected.
 - Report why a learning model call failed, such as a usage limit, and save the harness error output in a private `last_harness_error.log`.
 - Name the invalid evidence entry in consolidation feedback.

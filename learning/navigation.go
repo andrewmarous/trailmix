@@ -61,12 +61,13 @@ Descriptions:
 - Bad: "- [[procedures/x.md]] — The November 24 check found zero tasks and HTTP 503; no apply was verified."
 
 Exclude secrets and sensitive excerpts.
-Use exact vault-relative wiki links, without aliases or fragments. Link only to supplied notes or maps also proposed.
+Use exact vault-relative wiki links, without aliases or fragments. Link only to supplied notes, notes that existing maps already link, or maps also proposed.
 Maps are discovery aids, not exhaustive inventories. State on the root that search remains available for omitted topics.
 Every changed map must cite supporting substantive note paths using evidence entries with a note field. Maps are not substantive evidence.
 For an empty substantive vault, create a root explaining the search fallback with empty evidence.
 Maintain existing maps without deleting pages. In a full rebuild, rewrite every existing map page to this structure.
-For incremental work, use changed_notes and relevant existing maps; avoid unrelated rewrites.
+For incremental work, existing_notes holds only the maps and the changed notes. You may keep, move, or cite other notes that the maps link, but reuse their existing descriptions: you have not seen their text.
+Use changed_notes and relevant existing maps; avoid unrelated rewrites.
 If feedback is present, your previous result failed validation. Fix every reported problem and return a complete result.
 Return complete Markdown bodies with titles, an explanatory summary, and at most 60 changes.
 If existing navigation needs no changes, return an empty changes array. A root must exist after publication.
@@ -388,21 +389,23 @@ func generateNavigation(ctx context.Context, c config.Config, s navigationState)
 	if err != nil {
 		return Proposal{}, err
 	}
-	selected := notes
+	// supplied is what the model reads; selected is what its maps may link or cite.
 	// Bootstrap and explicit rebuild see the entire vault. Incremental maintenance
-	// sees changed notes, maps, and the substantive notes already linked by maps.
+	// reads only maps and changed notes: a map line already describes each note it
+	// links, and sending every linked note would resend most of the vault.
+	selected, supplied := notes, notes
 	if !s.Full && len(s.Pending) > 0 {
-		selected = map[string]string{}
+		selected, supplied = map[string]string{}, map[string]string{}
 		for _, path := range s.Pending {
 			if body, ok := notes[path]; ok {
-				selected[path] = body
+				selected[path], supplied[path] = body, body
 			}
 		}
 		for path, body := range notes {
 			if !strings.HasPrefix(path, "navigation/") {
 				continue
 			}
-			selected[path] = body
+			selected[path], supplied[path] = body, body
 			for _, link := range vault.ParseLinks(body) {
 				target := link.Target
 				if filepath.Ext(target) == "" {
@@ -416,6 +419,7 @@ func generateNavigation(ctx context.Context, c config.Config, s navigationState)
 	}
 	// The recent page changes with every lesson; pinning it would stale every proposal.
 	delete(selected, navigationRecent)
+	delete(supplied, navigationRecent)
 
 	duration, _ := time.ParseDuration(c.Learning.Timeout)
 	callCtx, cancel := context.WithTimeout(ctx, duration)
@@ -431,7 +435,7 @@ func generateNavigation(ctx context.Context, c config.Config, s navigationState)
 			Changed  []string          `json:"changed_notes"`
 			Feedback string            `json:"feedback,omitempty"`
 			Previous *Result           `json:"previous,omitempty"`
-		}{"navigation", s.Full, selected, s.Pending, feedback, previous})
+		}{"navigation", s.Full, supplied, s.Pending, feedback, previous})
 		if e != nil {
 			return Proposal{}, e
 		}

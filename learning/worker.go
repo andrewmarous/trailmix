@@ -45,6 +45,9 @@ type JobStatus struct {
 	TurnsCompleted         int      `json:"turns_completed"`
 	BatchesCompleted       int      `json:"batches_completed"`
 	TurnsRemaining         int      `json:"turns_remaining"`
+	TurnsWaiting           int      `json:"turns_waiting,omitempty"`
+	TurnsSetAside          int      `json:"turns_set_aside,omitempty"`
+	SessionsSetAside       []string `json:"sessions_set_aside,omitempty"`
 }
 type Proposal struct {
 	EvidenceFormat string            `json:"evidence_format,omitempty"`
@@ -377,7 +380,7 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 		}
 		before, _ := time.Parse(time.RFC3339Nano, status.Started)
 		var e error
-		work, e = r.captureWork(before)
+		work, e = r.captureWork(before, &status)
 		for _, item := range work {
 			targets[item.SessionID] += item.ThroughTurn - item.FromTurn + 1
 			status.TurnsTargeted += item.ThroughTurn - item.FromTurn + 1
@@ -470,6 +473,9 @@ func RunOnce(ctx context.Context, c config.Config) (status JobStatus, err error)
 			}
 			if status.CoverageErrors > 0 {
 				return status, fmt.Errorf("learning coverage incomplete: %d source/session errors: %s; inspect tmix learning sessions status", status.CoverageErrors, coverageProblem)
+			}
+			if status.TurnsSetAside > 0 {
+				return status, fmt.Errorf("%d turns were set aside after %d failed review attempts in %s; run tmix learning sessions retry SESSION to try again", status.TurnsSetAside, batchMaxRetries+1, strings.Join(status.SessionsSetAside, ", "))
 			}
 			if status.BatchesCompleted == 0 {
 				status.Status = "no_work"

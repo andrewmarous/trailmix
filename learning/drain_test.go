@@ -38,6 +38,7 @@ if [ "$n" = 2 ]; then exit 42; fi`)
 	if failure.RunID != s.RunID || failure.TurnsRemaining != 2 || failure.Error != s.Error {
 		t.Fatalf("lost failure: %+v", failure)
 	}
+	retryNow(t, c.Learning.StateDir)
 	s, err = RunOnce(context.Background(), c)
 	if err != nil || s.Status != "completed" || s.TurnsCompleted != 2 || s.BatchesCompleted != 2 {
 		t.Fatalf("retry: %+v %v", s, err)

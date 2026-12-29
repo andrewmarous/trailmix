@@ -454,3 +454,50 @@ func TestNavigationMigrationIsExplicitAndRecentListsNewLessons(t *testing.T) {
 		t.Fatalf("%+v", state.Recent)
 	}
 }
+
+// Routine updates must not resend notes that the maps already describe, but the
+// model must still be able to keep or move their links.
+func TestNavigationUpdateSendsOnlyMapsAndChangedNotes(t *testing.T) {
+	c, _ := workerFixture(t, "pi", "automatic")
+	v, _ := vault.Open(c.Vault.Path)
+	notes := map[string]string{
+		"procedures/retry.md":   "# Retry\n\nLINKEDBODY\n",
+		"procedures/backoff.md": "# Backoff\n\nCHANGEDBODY\n",
+	}
+	for _, ch := range navigationResult().Changes {
+		notes[ch.Path] = ch.Content
+	}
+	for path, body := range notes {
+		if err := v.Write(path, []byte(body), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeRecent(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(navigationStatePath(c), navigationState{Vault: c.Vault.Path, Dirty: true, Pending: []string{"procedures/backoff.md"}, Version: navigationVersion}); err != nil {
+		t.Fatal(err)
+	}
+	// The new area cites and links only the note whose text was not supplied.
+	moved := Result{Summary: "Split reliability.", Changes: []Change{
+		{Path: "navigation/ops.md", Content: "# Operations\n\n- [[navigation/ops/reliability]] — Failure handling.\n- [[navigation/ops/retries]] — Retrying.\n", Evidence: []Evidence{{Note: "procedures/backoff.md"}}},
+		{Path: "navigation/ops/reliability.md", Content: "# Reliability\n\n- [[procedures/backoff]] — Retry delays.\n", Evidence: []Evidence{{Note: "procedures/backoff.md"}}},
+		{Path: "navigation/ops/retries.md", Content: "# Retries\n\n- [[procedures/retry]] — Retrying transient failures.\n", Evidence: []Evidence{{Note: "procedures/retry.md"}}},
+	}}
+	dir := filepath.Dir(c.Learning.Executable)
+	setResponse(t, filepath.Join(dir, "navigation-response.json"), moved)
+	status := JobStatus{}
+	if err := maintainNavigation(context.Background(), c, &status, false); err != nil {
+		t.Fatal(err)
+	}
+	input, err := os.ReadFile(filepath.Join(dir, "input.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(input); strings.Contains(s, "LINKEDBODY") || !strings.Contains(s, "CHANGEDBODY") || !strings.Contains(s, "Failure handling.") {
+		t.Fatalf("wrong navigation input: %s", s)
+	}
+	if body, err := v.Read("navigation/ops/retries"); err != nil || string(body) != moved.Changes[2].Content {
+		t.Fatalf("%s %v", body, err)
+	}
+}
