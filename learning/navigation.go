@@ -353,8 +353,8 @@ func validateMapSet(r Result, notes map[string]string, full bool) error {
 // full rebuild also checks every map that stays linked, so no page keeps an older
 // structure after migration.
 func validateNavigation(r Result, notes map[string]string, full bool) error {
-	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 4096 || r.Changes == nil || len(r.Changes) > 60 {
-		return fmt.Errorf("invalid navigation result")
+	if err := checkResultSize(r, 60); err != nil {
+		return err
 	}
 	if err := validateChanges(r.Changes); err != nil {
 		return err

@@ -665,3 +665,44 @@ func TestNavigationRebuildDeletesUnusedMaps(t *testing.T) {
 		}
 	})
 }
+
+// A rebuild can rewrite more pages than a session review may change.
+func TestNavigationRebuildAcceptsManyPages(t *testing.T) {
+	c, _ := workerFixture(t, "pi", "automatic")
+	v, _ := vault.Open(c.Vault.Path)
+	if err := v.Write("procedures/retry", []byte("# Retry\n\nVerified.\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	evidence := []Evidence{{Note: "procedures/retry.md"}}
+	root := "# Memory map\n\n[[navigation/recent]]\n"
+	r := Result{Summary: "Rebuild."}
+	for d := range 5 {
+		domain := fmt.Sprintf("navigation/d%d", d)
+		root += "[[" + domain + "]]\n"
+		body := "# Domain\n\n"
+		for a := range 11 {
+			area := fmt.Sprintf("%s/a%d", domain, a)
+			body += "[[" + area + "]]\n"
+			r.Changes = append(r.Changes, Change{Path: area + ".md", Content: "# Area\n\n[[procedures/retry]]\n", Evidence: evidence})
+		}
+		r.Changes = append(r.Changes, Change{Path: domain + ".md", Content: body, Evidence: evidence})
+	}
+	r.Changes = append(r.Changes, Change{Path: navigationRoot, Content: root, Evidence: evidence})
+	if len(r.Changes) != 61 {
+		t.Fatalf("fixture has %d changes", len(r.Changes))
+	}
+	response := filepath.Join(filepath.Dir(c.Learning.Executable), "navigation-response.json")
+	setResponse(t, response, r)
+	if _, err := BuildNavigation(context.Background(), c); err == nil || !strings.Contains(err.Error(), "61 changes; at most 60") {
+		t.Fatalf("%v", err)
+	}
+	// Drop one area and its link to reach the limit exactly.
+	r.Changes = r.Changes[1:]
+	for i := range r.Changes {
+		r.Changes[i].Content = strings.Replace(r.Changes[i].Content, "[[navigation/d0/a0]]\n", "", 1)
+	}
+	setResponse(t, response, r)
+	if _, err := BuildNavigation(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+}

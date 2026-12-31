@@ -331,8 +331,11 @@ func consolidationCitations(notes, selected map[string]string, requested []strin
 }
 
 func validateConsolidation(root string, r Result, selected map[string]string, notes map[string]string) error {
-	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 4096 || r.Changes == nil || len(r.Changes) > 20 || r.Completed == nil {
-		return fmt.Errorf("consolidation requires summary, changes and completed arrays")
+	if err := checkResultSize(r, 20); err != nil {
+		return err
+	}
+	if r.Completed == nil {
+		return fmt.Errorf("consolidation requires a completed array")
 	}
 	if err := validateChanges(r.Changes); err != nil {
 		return err

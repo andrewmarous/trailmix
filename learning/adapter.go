@@ -73,10 +73,28 @@ func decodeResult(b []byte) (Result, error) {
 	if err := dec.Decode(&extra); err != io.EOF {
 		return r, fmt.Errorf("harness result must contain exactly one JSON object")
 	}
-	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 4096 || r.Changes == nil || len(r.Changes) > 20 {
-		return r, fmt.Errorf("result requires a concise summary and a changes array (at most 20 changes)")
+	if r.Changes == nil {
+		return r, fmt.Errorf("result requires a changes array")
 	}
 	return r, nil
+}
+
+// checkResultSize applies the limit of one kind of job. The model repairs its
+// result from this message, so it must match the limit in that job's prompt.
+func checkResultSize(r Result, maxChanges int) error {
+	if strings.TrimSpace(r.Summary) == "" {
+		return fmt.Errorf("result requires a summary")
+	}
+	if len(r.Summary) > 4096 {
+		return fmt.Errorf("summary has %d bytes; at most 4096 are allowed", len(r.Summary))
+	}
+	if r.Changes == nil {
+		return fmt.Errorf("result requires a changes array")
+	}
+	if len(r.Changes) > maxChanges {
+		return fmt.Errorf("result has %d changes; at most %d are allowed", len(r.Changes), maxChanges)
+	}
+	return nil
 }
 
 type boundedOutput struct {

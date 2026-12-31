@@ -221,8 +221,8 @@ func collectNotes(root string, limit int) (map[string]string, error) {
 	return notes, err
 }
 func validateResult(r Result, packets []Packet) error {
-	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 4096 || r.Changes == nil || len(r.Changes) > 20 {
-		return fmt.Errorf("invalid structured review result")
+	if err := checkResultSize(r, 20); err != nil {
+		return err
 	}
 	if err := validateChanges(r.Changes); err != nil {
 		return err
